@@ -874,13 +874,16 @@ def play_card():
     select(s,["improve",0,1])
     if s["cards"] != [0,1,0] or s["before"]:
         fail("missing card or premature window")
-    select(s,["trade"])
+    exchange(s)
     if s["paid"] != paid or s["p"] != 1 or s["turn"] != 1 or s["die"] != 4:
         fail("extra roll, income or seat change")
     # Keep a legal card on one turn, then play it on the next.
     for keep in [True,False]:
-        for _ in range(s["bank"][1][0]//2):
-            select(s,["trade"])
+        price = s["market"]["rates"][0]
+        for _ in range(s["bank"][1][0]//price):
+            command(s,"market",["bank",s["market"]["rev"],[price,0,0,0,0,0,0],[0,1,0,0,0,0,0]])
+        for _ in range(s["bank"][1][0]//2*2):
+            select(s,[m for m in s["menu"] if m[0] == "road"][0])
         wood = s["bank"][1][0]
         command(s,"step",0)
         if s["before"] or s["die"] or s["p"] != 2:
@@ -928,7 +931,7 @@ def finish():
     s = opened()
     s["turn"] = 48
     command(s,"roll",4)
-    select(s,["trade"])
+    exchange(s)
     if s["won"] or s["turn"] != 48 or not s["die"]:
         fail("premature final comparison")
     command(s,"step",0)
@@ -949,7 +952,7 @@ def long_match():
         command(s,"step",0)
     for turn in range(1,49):
         command(s,"roll",1)
-        select(s,["trade"])
+        exchange(s)
         if s["won"] or s["turn"] != turn or s["die"] != 1:
             fail("unexpected turn cap")
         command(s,"step",0)
@@ -980,6 +983,12 @@ def command(s,op,i):
     play(s,op,i,yes,campaign,resolve,[],provider())
 def select(s,m):
     command(s,"step",s["menu"].index(m))
+def exchange(s):
+    rev, peer = s["market"]["rev"], 3-s["p"]
+    give, take = [1,0,0,0,0,0,0], [0,1,0,0,0,0,0]
+    command(s,"market",["offer",rev,give,take,[peer]])
+    command(s,"market",["reply",rev+1,peer,give,take])
+    command(s,"market",["accept",rev+2,peer])
 def opened():
     s = play(None,"start",["expansion","on",2,"place"],yes,campaign,resolve,[],provider())
     for i in range(8):
@@ -1024,7 +1033,7 @@ def choice(op,index):
 def reroll():
     s = opened()
     command(s,"roll",2)
-    select(s,["trade"])
+    exchange(s)
     command(s,"roll",4)
 `
 	for _, tc := range []struct{ script, want string }{
