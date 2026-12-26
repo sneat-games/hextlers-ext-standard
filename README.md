@@ -1,6 +1,6 @@
 # Hextlers · Standard
 
-An island race to seven points for two to four players. The [match contract](spec/features/local-match/README.md) covers both presets. The Cities & Knights module provides development primitives including cities in Standard. The expansion unlocks knights and metropolises. Conquestor enables armies in either mode.
+An island race to seven points for two to four players. The [match contract](spec/features/local-match/README.md) covers both presets. The Cities & Knights module provides development primitives including cities in Standard. The expansion adds knights, commodities and improvement tracks that unlock metropolises. Conquestor enables armies in either mode.
 
 The island has 19 terrain hexagons. Build settlements and cities on the 54 intersections where tile edges meet. Roads follow those edges, with 72 possible segments. Keep at least two road segments between habitations during placement and regular play.
 
@@ -8,7 +8,7 @@ The [script](pack/standard.star) exports the manifest action and its companion p
 
 ## Opening placement
 
-Player games and replays start with `[mode, combat, seatCount, "place"]` for two to four players. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. You have ten spare roads after placement.
+Player games and replays start with `[mode, combat, seatCount, "place"]` for two to four players. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. All opening roads count toward your twelve pieces. You have ten spare roads after placement.
 
 Start with one wood and one stone, plus one brick if Farm is enabled and one iron if Iron World is enabled. **The first home pays nothing.** The second immediately grants one additional resource from each tile touching it, even for a city. No opening action costs resources. Once everyone has placed both homes and roads, seat one rolls.
 
@@ -22,8 +22,14 @@ When a seat loses its last home, clear its remaining units, farms and roads and 
 
 In all player games a roll pays **every** player with a settlement, city or metropolis on a matching tile. Multiple homes on the same tile give one payment. A lone knight gives none. [Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own terrain, prices, eligibility checks and effects. The fixed fixture without extras retains only the original harvest.
 
-Standard pack revision 3 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks all balances and debits each accepted move once. Without either extension wood and stone are the only resources.
+Standard pack revision 4 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Without either extension wood and stone are the only resources.
+
+## City improvements
+
+During a Cities & Knights game the host passes `play` a `city` dictionary containing the selected development provider’s `setup`, `produce`, `offers`, `permit` and `apply` functions. Use that same provider throughout the match. The regular Standard preset and fixed test fixtures ignore these hooks.
+
+The [Cities & Knights pack](https://github.com/sneat-games/hextlers-ext-cities-and-knights) assigns guilds after terrain setup. Opening placements give no commodities. On a matching roll the city provider pays the guild commodity for each adjacent city or metropolis. Spend paper, coin and cloth on Science, Politics and Trade respectively. The provider controls improvement prices, supply rewards and the metropolis unlock. Each improvement spends one turn. Commodity balances and improvement levels stay separate from ordinary supplies.
 
 ## Verification
 
-Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh`. Compare 896 slot decisions (80 allowed), 550 cost, income and result rows, and the complete opening map across both presets with Conquestor on and off. Run `lean --run pack/Standard.lean placement` to compare ordered legal menus throughout setup. Run `lean --run pack/Standard.lean roster` to check opening positions, surviving seats and results. Run `lean --run pack/Standard.lean production` to inspect terrain, tile credits and affordability. Run `lean --run pack/Standard.lean map` to inspect the ordered coordinates, tile corners, edges, home ownership and roads. The [Lean model](pack/Standard.lean) checks finite kernels and a terminal bound. It does not prove complete spatial or board transitions. The [game](https://github.com/sneat-games/hextlers) separately checks exact pins, the real providers, override dispatch, maps, bots and browser matches. Use reviewed contributions with policy, model, tests and revision changes together. AGPL-3.0-only.
+Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh`. Compare 896 slot decisions (80 allowed), 550 cost, income and result rows, and the complete opening map across both presets with Conquestor on and off. Run `lean --run pack/Standard.lean placement` to compare ordered menus when choosing first and last options throughout setup. Run `lean --run pack/Standard.lean city` to inspect city activation, offer validation and veto decisions. Run `lean --run pack/Standard.lean roster` to check opening positions, surviving seats and results. Run `lean --run pack/Standard.lean production` to inspect terrain, tile credits and affordability. Run `lean --run pack/Standard.lean map` to inspect the ordered coordinates, tile corners, edges, home ownership and roads. The [Lean model](pack/Standard.lean) checks finite kernels and a terminal bound. It does not prove complete spatial or board transitions. The [game](https://github.com/sneat-games/hextlers) separately checks exact pins, the real providers, override dispatch, maps, bots and browser matches. Use reviewed contributions with policy, model, tests and revision changes together. AGPL-3.0-only.
