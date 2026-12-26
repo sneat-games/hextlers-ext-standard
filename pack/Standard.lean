@@ -62,7 +62,38 @@ def cost (k : String) : Nat × Nat :=
 def kinds := ["wait","trade","road","settle","city","metropolis","recruit","promote",
               "move","attack","remove","capture","defeat"]
 
+-- specscore:formalizes feature/local-match#req:intersections
+abbrev Point := Int × Int
+
+-- Enumerate each row of pointy hexagons from west to east.
+def terrain : List (List Point) :=
+  let axis : List Int := [-2,-1,0,1,2]
+  axis.flatMap fun r =>
+    (axis.filter fun q => (q+r).natAbs ≤ 2).map fun q =>
+      let x := 2*q+r
+      let y := 3*r
+      [(x,y-2),(x+1,y-1),(x+1,y+1),(x,y+2),(x-1,y+1),(x-1,y-1)]
+
+def rowOrder (a b : Point) : Bool :=
+  a.2 < b.2 || (a.2 == b.2 && a.1 ≤ b.1)
+
+def sides (tile : List Nat) : List (Nat × Nat) :=
+  (tile.zip (tile.drop 1 ++ tile.take 1)).map fun (a,b) => (min a b, max a b)
+
+def showMap : IO Unit := do
+  let vertices := terrain.flatten.eraseDups.mergeSort rowOrder
+  let tiles := terrain.map (fun tile => tile.map (fun corner => vertices.idxOf corner))
+  let edges := (tiles.flatMap sides).eraseDups.mergeSort fun a b =>
+    a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
+  IO.println (vertices.map fun (x,y) => [x,y])
+  IO.println tiles
+  IO.println (edges.map fun (a,b) => [a,b])
+  IO.println ([[22,1],[31,2]] : List (List Nat))
+  IO.println ([[17,22,1],[31,36,2]] : List (List Nat))
+
 def main (args : List String) : IO Unit := do
+  if args == ["map"] then
+    return ← showMap
   let bs := [true,false]
   if args == ["economy"] then
     for k in kinds do

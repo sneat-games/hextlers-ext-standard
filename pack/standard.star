@@ -27,16 +27,25 @@ def winner(turn, own, other):
 def start(mode, combat):
     if mode not in ("standard","expansion") or combat not in ("off","on"):
         fail("bad profile")
-    coords = [[q,r] for r in range(-2,3) for q in range(-2,3) if magnitude(q+r) <= 2]
-    edges = []
-    for i, (q,r) in enumerate(coords):
-        for j, (x,y) in enumerate(coords):
-            if i < j and max(magnitude(q-x),magnitude(r-y),magnitude(q+r-x-y)) == 1:
-                edges.append([i,j])
+    # specscore:implements feature/local-match#req:intersections
+    # Clockwise from north. Key by (y,x) to number shared corners by row.
+    cells = [(q,r) for r in range(-2,3) for q in range(-2,3) if magnitude(q+r) <= 2]
+    offsets = [(0,-2),(1,-1),(1,1),(0,2),(-1,1),(-1,-1)]
+    corners = [[(3*r+dy,2*q+r+dx) for dx,dy in offsets] for q,r in cells]
+    points = sorted({point: True for tile in corners for point in tile})
+    ids = {point: i for i,point in enumerate(points)}
+    coords = [[x,y] for y,x in points]
+    tiles = [[ids[point] for point in tile] for tile in corners]
+    sides = {}
+    for tile in tiles:
+        for i,a in enumerate(tile):
+            b = tile[(i+1)%6]
+            sides[(min(a,b),max(a,b))] = True
+    edges = [list(pair) for pair in sorted(sides)]
     sites = [[0,0,[]] for _ in coords]
-    sites[7], sites[11] = [1,1,[]], [2,1,[]]
-    return {"mode":mode, "combat":combat, "coords":coords, "edges":edges, "sites":sites,
-            "roads":[[7,8,1],[10,11,2]], "stock":[0,11,11], "lost":[0,0,0],
+    sites[22], sites[31] = [1,1,[]], [2,1,[]]
+    return {"mode":mode, "combat":combat, "coords":coords, "tiles":tiles, "edges":edges, "sites":sites,
+            "roads":[[17,22,1],[31,36,2]], "stock":[0,11,11], "lost":[0,0,0],
             "p":1, "turn":1, "score":[0,1,1], "bank":[[],[1,1],[1,1]],
             "won":0, "die":0, "cost":COST, "menu":[]}
 
