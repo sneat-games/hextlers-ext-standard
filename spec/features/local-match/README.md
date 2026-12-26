@@ -36,7 +36,7 @@ Enumerate terrain by increasing axial row `r`, then column `q`, where `max(|q|, 
 
 Accept an integer N of two through four seats. A start without a seat count retains two seats. The three-player fixed test fixture is asymmetric, with seats two and three closer together than to seat one. Start with seat one and cycle in seat order. Losing the last habitation eliminates a player. Clear their remaining knights and farms, remove their roads as lost without refunds, and skip their subsequent turns. Other seats keep their property.
 
-The first player to seven points or last remaining player wins. At 24 × N total actions the sole highest score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
+The first player to seven points or last remaining player wins. At the end of turn 24 × N the sole highest score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
 
 #### REQ: placement
 
@@ -52,9 +52,23 @@ New habitations require an empty building site at least two edges from every exi
 
 #### REQ: turn
 
-After placement, cycle through the surviving seats. Each seat has twelve road pieces in total, including every road placed during the opening. A turn harvests one wood and one ore, plus a roll bonus of wood on 1–3 or ore on 4–6. On six add one ore per rank of friendly knights. Choose one operation from the fresh menu. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Bank exchange trades two wood for one ore. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
+After placement, cycle through the surviving seats. Each seat has twelve road pieces in total, including every road placed during the opening. A turn harvests one wood and one ore, plus a roll bonus of wood on 1–3 or ore on 4–6. On six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Bank exchange trades two wood for one ore. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
-Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. No action may include a subsequent attack in the same turn.
+Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
+
+#### REQ: timing
+
+In player matches placement is untimed. A fresh roll starts a 60-second turn. Each successful post-roll action that continues play adds ten seconds to the current deadline. Award nothing for a preview, invalid input, placement, pre-roll action, roll or End turn. The host measures elapsed time and binds commands to the current phase. The pack exposes the clock policy in seconds and processes timeouts as choice zero. Both regular and pre-roll menus must begin with a free `["wait"]`. Fail closed if a provider blocks or charges for this choice.
+
+Each post-roll action resolves once and immediately checks seven points and last survivor. Otherwise keep the seat and die, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
+
+#### REQ: timber
+
+A successful city improvement in a placement expansion grants one Emergency Timber card, retaining an existing card when full. On rotation use only the seat’s public card count to decide whether to start a five-second window before the automatic roll. Only the acting player sees whether spending is legal. A count of one opens this window even with two or more wood. Choice zero keeps the card. With less than two wood, choice one consumes it for two wood. Reject rolls until the choice or timeout. Resolve the choice once, then roll without changing the seat or turn. No card means no window.
+
+#### REQ: maneuver
+
+A placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
 #### REQ: production
 
@@ -88,7 +102,19 @@ Validate each seat’s three nonnegative integer commodity counts and three inte
 
 ### AC: roster
 
-**Given** two, three or four seats, **when** playing a match, **then** Lean and Starlark agree on the opening, next live seat and outcomes. Reject counts outside that range. Pass-only games draw at 48, 72 and 96 actions respectively. Test seats three and four winning, elimination while others continue, and clearing only the eliminated seat’s property. A 5–3–3 finish goes to seat one. A 5–5–3 finish draws.
+**Given** two, three or four seats, **when** playing a match, **then** Lean and Starlark agree on the opening, next live seat and outcomes. Reject counts outside that range. Pass-only games draw at 48, 72 and 96 turns respectively. Test seats three and four winning, elimination while others continue, and clearing only the eliminated seat’s property. A 5–3–3 finish goes to seat one. A 5–5–3 finish draws.
+
+### AC: timing
+
+**Given** a fresh roll, **when** two valid commands succeed, **then** the actor and die persist, the menu updates and the host may credit ten seconds per continuing action. No duplicate roll or production occurs. Verify free index zero, rejected vetoes, immediate victory, elimination and final-turn adjudication. Compare the clock and turn transitions against Lean.
+
+### AC: timber
+
+**Given** two seats with equal public card counts but different private wood, **when** each starts a turn, **then** their window durations agree. Verify keeping a card across turns, playing it only under the wood threshold, and denying premature rolls.
+
+### AC: maneuver
+
+**Given** two recruits in a turn, **then** their IDs are distinct and positive. **When** a player moves or recruits, **then** the menu excludes every maneuver until rotation and retains available road removal. Verify rotation resets both flags and preserves the serial.
 
 ### AC: production
 
