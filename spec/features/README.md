@@ -10,7 +10,7 @@ Feature specifications for this project.
 
 | Feature | Status | Description |
 |---------|--------|-------------|
-| [Standard local match](local-match/README.md) | Implementing | Run an original two-seat game on a compact island. |
+| [Standard local match](local-match/README.md) | Implementing | Run a game for two to four players on a compact island. |
 
 ## Open Questions
 

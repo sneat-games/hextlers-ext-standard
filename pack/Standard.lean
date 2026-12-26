@@ -1,10 +1,12 @@
 -- specscore:formalizes feature/local-match#req:turn
-def enabled (exp combat : Bool) (k : String) : Bool :=
+def enabled (exp combat farm : Bool) (k : String) : Bool :=
   match k with
   | "wait" | "trade" | "road" | "settle" | "city" => true
   | "metropolis" => exp
   | "recruit" | "promote" => exp || combat
-  | _ => combat
+  | "move" | "attack" | "remove" | "capture" | "defeat" => combat
+  | "farm" => farm
+  | _ => false
 
 inductive Decision where | allowed | spent | disabled | blocked | short
   deriving DecidableEq
@@ -39,14 +41,47 @@ def harvest (wood ore ranks die : Nat) : Nat × Nat :=
   (wood + 1 + (if die ≤ 3 then 1 else 0),
    ore + 1 + (if die > 3 then 1 else 0) + (if die = 6 then ranks else 0))
 
-def winner (turn own other : Nat) : Nat :=
-  if own ≥ 7 ∨ other = 0 then 1
-  else if turn < 48 then 0 else if own > other then 1 else if own < other then 2 else 3
+-- specscore:formalizes feature/local-match#req:roster
+-- Lean uses one entry per seat. Starlark reserves a leading zero for vacancy.
+def winner (turn : Nat) (scores : List Nat) : Nat :=
+  let high := scores.foldl max 0
+  let alive := scores.filter (· > 0)
+  if turn < 24 * scores.length ∧ high < 7 ∧ alive.length > 1 then 0
+  else
+    let leaders := (List.range scores.length).filter fun i => scores[i]? == some high
+    match leaders with
+    | [i] => i + 1
+    | _ => scores.length + 1
 
-theorem bounded (turn own other : Nat) (h : turn ≥ 48) :
-    winner turn own other ≠ 0 := by
+theorem bounded (turn : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.length) :
+    winner turn scores ≠ 0 := by
   unfold winner
-  repeat' first | split | omega
+  dsimp
+  split
+  · omega
+  · split <;> omega
+
+def successor (scores : List Nat) (seat : Nat) : Nat :=
+  let order := scores.drop seat ++ scores.take seat
+  (seat + order.findIdx (· > 0)) % scores.length + 1
+
+def eliminated (before after : List Nat) : List Nat :=
+  ((before.zip after).zipIdx.filterMap fun ((old,now),i) =>
+    if old > 0 ∧ now = 0 then some (i+1) else none)
+
+def openings := [[22,1],[31,2],[14,3],[39,4]]
+def initialRoads := [[17,22,1],[31,36,2],[9,14,3],[39,44,4]]
+
+def showRoster : IO Unit := do
+  for n in [2,3,4] do
+    IO.println (openings.take n)
+    IO.println (initialRoads.take n)
+    -- Distinguish an eliminated seat, two live ranks, and the win threshold.
+    for mask in [1:4^n] do
+      let scores := (List.range n).map fun i => [0,1,5,7][mask / 4^i % 4]!
+      let next := (List.range n).map fun i => successor scores (i+1)
+      let removed := eliminated (List.replicate n 1) scores
+      IO.println s!"{scores} {winner (24*n-1) scores} {winner (24*n) scores} {next} {removed}"
 
 def cost (k : String) : Nat × Nat :=
   match k with
@@ -80,18 +115,94 @@ def rowOrder (a b : Point) : Bool :=
 def sides (tile : List Nat) : List (Nat × Nat) :=
   (tile.zip (tile.drop 1 ++ tile.take 1)).map fun (a,b) => (min a b, max a b)
 
+def vertices := terrain.flatten.eraseDups.mergeSort rowOrder
+def tiles := terrain.map (fun tile => tile.map (fun corner => vertices.idxOf corner))
+def edges := (tiles.flatMap sides).eraseDups.mergeSort fun a b =>
+  a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
+
 def showMap : IO Unit := do
-  let vertices := terrain.flatten.eraseDups.mergeSort rowOrder
-  let tiles := terrain.map (fun tile => tile.map (fun corner => vertices.idxOf corner))
-  let edges := (tiles.flatMap sides).eraseDups.mergeSort fun a b =>
-    a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
   IO.println (vertices.map fun (x,y) => [x,y])
   IO.println tiles
   IO.println (edges.map fun (a,b) => [a,b])
-  IO.println ([[22,1],[31,2]] : List (List Nat))
-  IO.println ([[17,22,1],[31,36,2]] : List (List Nat))
+  IO.println (openings.take 2)
+  IO.println (initialRoads.take 2)
+
+-- specscore:formalizes feature/local-match#req:production
+def terrainEntry (i : Nat) : List Nat := [i % 2, 1 + (min i (18-i)) % 6]
+
+-- A corner contributes its seat only for a habitation. Presence, not the
+-- number or level of homes, determines the tile credit for that seat.
+def tileCredit (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
+  if die = pip ∧ corners.any (fun (owner,base) => owner == seat && base > 0) then 1 else 0
+
+-- specscore:formalizes feature/local-match#req:extras
+def affordable (bank price : List Nat) : Bool :=
+  bank.length == price.length && (bank.zip price).all (fun (n,cost) => n >= cost)
+
+def showProduction : IO Unit := do
+  IO.println ((List.range 19).map terrainEntry)
+  -- Each corner is vacant, has a bare knight, or has one of two rotating home owners.
+  for n in [2,3,4] do
+    for mask in [:729] do
+      let corners := (List.range 6).map fun i =>
+        let home := mask / 3^i % 3
+        if home == 0 then (if i % 2 == 0 then 0 else 1 + i % n,0)
+        else (1 + (i+home-1) % n,1 + i % 3)
+      for die in [1,2] do
+        let credits := (List.range n).map fun i => tileCredit die 1 (i+1) corners
+        IO.println s!"{n} {mask} {die} {credits}"
+  let bits := fun (n : Nat) => (List.range 4).map (fun i => n / 2^i % 2)
+  for bank in [:16] do
+    for price in [:16] do
+      IO.println s!"{bank} {price} {affordable (bits bank) (bits price)}"
+
+-- specscore:formalizes feature/local-match#req:spacing
+def spaced (homes : List Nat) (v : Nat) : Bool :=
+  !homes.contains v && !edges.any (fun (a,b) =>
+    (a == v && homes.contains b) || (b == v && homes.contains a))
+
+-- specscore:formalizes feature/local-match#req:placement
+def siteOrder (resources : List Nat) : List Nat :=
+  let weights := (List.range vertices.length).map fun v =>
+    let adjacent := (tiles.zip resources).filterMap fun (tile,r) =>
+      if tile.contains v then some r else none
+    let weight := 4 * adjacent.length + (if adjacent.contains 3 then 2 else 0)
+                   + (if adjacent.contains 2 then 1 else 0)
+    (v,weight)
+  (weights.mergeSort fun a b => a.2 > b.2 || (a.2 == b.2 && a.1 ≤ b.1)).map Prod.fst
+
+def incident (v : Nat) (used : List (Nat × Nat)) :=
+  edges.filter fun e => (e.1 == v || e.2 == v) && !used.contains e
+
+def showPlacement : IO Unit := do
+  -- Compare ordinary terrain and a synthetic overlay supplied by the test.
+  for overlay in [false,true] do
+    let resources := (List.range 19).map fun i =>
+      if overlay && i == 7 then 2 else if overlay && i == 3 then 3 else i % 2
+    let order := siteOrder resources
+    for n in [2,3,4] do
+      for mode in ["standard","expansion"] do
+        let seats := (List.range n).map (· + 1)
+        let mut homes : List Nat := []
+        let mut used : List (Nat × Nat) := []
+        for (seat,i) in (seats ++ seats.reverse).zipIdx do
+          let kind := if i ≥ n ∧ mode = "expansion" then "city" else "settle"
+          let options := order.filter (spaced homes)
+          IO.println s!"{2*i+1} {seat} {kind} {options}"
+          let v := options.head!
+          homes := v :: homes
+          let roads := incident v used
+          let pairs := roads.map fun (a,b) => [a,b]
+          IO.println s!"{2*i+2} {seat} road {pairs}"
+          used := roads.head! :: used
 
 def main (args : List String) : IO Unit := do
+  if args == ["placement"] then
+    return ← showPlacement
+  if args == ["roster"] then
+    return ← showRoster
+  if args == ["production"] then
+    return ← showProduction
   if args == ["map"] then
     return ← showMap
   let bs := [true,false]
@@ -105,20 +216,21 @@ def main (args : List String) : IO Unit := do
     for t in [1,47,48] do
       for a in [:9] do
         for b in [:9] do
-          IO.println s!"{t} {a} {b} {winner t a b}"
+          IO.println s!"{t} {a} {b} {winner t [a,b]}"
     return
-  for exp in bs do
-    for combat in bs do
-      for k in kinds do
-        for c in bs do
-          for f in bs do
-            let key := String.intercalate " " [if exp then "expansion" else "standard",
-              if combat then "on" else "off", k, if c then "clear" else "blocked",
-              if f then "funded" else "short"]
-            for s in bs do
-              let m := enabled exp combat k
-              let d := name (step s m c f)
-              let ev := if d == "allowed" then "|local-match#req:turn turn.played " ++ key else ""
-              let slot := if s then "ready" else "spent"
-              let after := if nextSlot s m c f then "ready" else "spent"
-              IO.println s!"{key} {slot}|{d}|{after}{ev}"
+  for farm in bs do
+    for exp in bs do
+      for combat in bs do
+        for k in kinds ++ ["farm"] do
+          for c in bs do
+            for f in bs do
+              let key := String.intercalate " " [if exp then "expansion" else "standard",
+                if combat then "on" else "off", if farm then "on" else "off", k, if c then "clear" else "blocked",
+                if f then "funded" else "short"]
+              for s in bs do
+                let m := enabled exp combat farm k
+                let d := name (step s m c f)
+                let ev := if d == "allowed" then "|local-match#req:turn turn.played " ++ key else ""
+                let slot := if s then "ready" else "spent"
+                let after := if nextSlot s m c f then "ready" else "spent"
+                IO.println s!"{key} {slot}|{d}|{after}{ev}"
