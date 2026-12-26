@@ -750,8 +750,11 @@ def check():
             play(s,"step",s["menu"].index(["improve",0,1]),yes,None,None,extras,city)
             if s["levels"][1] != [1,0,0] or s["goods"][1] != [len(tiles)-1,0,0] or s["bank"][1] != supplies:
                 fail("incorrect improvement charge or reward")
-            if s["turn"] != 2 or s["p"] != 2 or s["die"] or s["menu"] or s["won"]:
+            if s["turn"] != 1 or s["p"] != 1 or s["die"] != 4 or s["cards"][1] != 1 or s["paid"] != tiles:
                 fail("wrong improvement transition")
+            play(s,"step",0,yes,None,None,extras,city)
+            if s["turn"] != 2 or s["p"] != 2 or s["die"] or s["menu"] or s["won"]:
+                fail("wrong End transition")
 rows = gates()
 check()
 `
@@ -816,6 +819,222 @@ def invalid(kind,fn):
 		{`s=start_city(); s["guilds"][0]=3; advance(s)`, "invalid guilds"},
 	} {
 		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "city-invalid.star", fixture+tc.script, g)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: %v", tc.script, err)
+		}
+	}
+}
+
+// specscore:verifies feature/local-match#ac:timing
+// specscore:verifies feature/local-match#ac:timber
+// specscore:verifies feature/local-match#ac:maneuver
+func TestTurns(t *testing.T) {
+	const fixture = mockCity + turnHelpers + `
+def observed(cards,wood,spend):
+    s = start("expansion","off")
+    begin_placement(s)
+    s["opening"] = 0
+    s["score"] = [0,1,1]
+    s["cards"][2] = cards
+    s["bank"][2][0] = wood
+    rotate(s)
+    seconds = s["clock"]["pre"] if s["before"] else 0
+    possible = ["timber"] in s["menu"]
+    if s["before"]:
+        decide_before(s,int(spend and possible))
+    if s["before"] or s["menu"] or s["turn"] != 2 or s["p"] != 2 or s["die"]:
+        fail("bad pre-roll transition")
+    return [seconds,int(possible),s["cards"][2],s["bank"][2][0]]
+
+def model_rows():
+    clock = opened()["clock"]
+    out = [str([clock["pre"],clock["turn"],clock["bonus"]])]
+    for cards in range(2):
+        for wood in range(4):
+            keep = observed(cards,wood,False)
+            spend = observed(cards,wood,True)
+            out.append(str(keep+spend[2:]))
+    for kind in ["move","attack","capture","defeat","remove","recruit","wait"]:
+        for moved in [False,True]:
+            for recruited in [False,True]:
+                out.append("true" if maneuver_allowed(kind,moved,recruited) else "false")
+    for n in [2,3,4]:
+        for high in [1,5,7]:
+            for other in [0,1,5]:
+                scores = [0,high]+[other]*(n-1)
+                for turn in [1,24*n]:
+                    for ended in [False,True]:
+                        out.append(str(turn_outcome(turn,scores,ended)))
+    return out
+
+def play_card():
+    s = opened()
+    command(s,"roll",4)
+    paid = s["paid"][:]
+    select(s,["improve",0,1])
+    if s["cards"] != [0,1,0] or s["before"]:
+        fail("missing card or premature window")
+    select(s,["trade"])
+    if s["paid"] != paid or s["p"] != 1 or s["turn"] != 1 or s["die"] != 4:
+        fail("extra roll, income or seat change")
+    # Keep a legal card on one turn, then play it on the next.
+    for keep in [True,False]:
+        for _ in range(s["bank"][1][0]//2):
+            select(s,["trade"])
+        wood = s["bank"][1][0]
+        command(s,"step",0)
+        if s["before"] or s["die"] or s["p"] != 2:
+            fail("cardless player must roll without a window")
+        command(s,"roll",4)
+        command(s,"step",0)
+        if not s["before"] or s["menu"] != [["wait"],["timber"]]:
+            fail("missing choice")
+        turn = s["turn"]
+        command(s,"step",0 if keep else 1)
+        if s["p"] != 1 or s["turn"] != turn or s["before"] or s["die"] or s["menu"]:
+            fail("card decision must yield to roll")
+        if s["cards"][1] != int(keep) or s["bank"][1][0] != (wood if keep else wood+2):
+            fail("wrong card effect")
+        command(s,"roll",4)
+
+def maneuvers():
+    s = opened()
+    s["bank"][1] = [8,8]
+    command(s,"roll",4)
+    recruit = [m for m in s["menu"] if m[0] == "recruit"][0]
+    select(s,recruit)
+    select(s,recruit)
+    if s["sites"][recruit[1]][2] != [[1,1],[2,1]] or s["serial"] != 2 or not s["recruited"]:
+        fail("duplicate or zero IDs")
+    if any([m[0] in MANEUVERS for m in s["menu"]]) or ["remove"] not in s["menu"]:
+        fail("recruit lock")
+    command(s,"step",0)
+    if s["recruited"] or s["maneuvered"] or s["serial"] != 2:
+        fail("recruit reset")
+    command(s,"roll",4)
+    select(s,["move"])
+    if not s["maneuvered"] or any([m[0] in MANEUVERS for m in s["menu"]]):
+        fail("second maneuver")
+    select(s,["remove"])
+    command(s,"step",0)
+    command(s,"roll",4)
+    if s["recruited"] or s["maneuvered"] or ["attack"] not in s["menu"]:
+        fail("maneuver reset")
+    select(s,["attack"])
+    if s["won"] != 1 or s["die"] or s["menu"]:
+        fail("last survivor must win immediately")
+
+def finish():
+    s = opened()
+    s["turn"] = 48
+    command(s,"roll",4)
+    select(s,["trade"])
+    if s["won"] or s["turn"] != 48 or not s["die"]:
+        fail("premature final comparison")
+    command(s,"step",0)
+    if s["won"] != 3 or s["turn"] != 48 or s["menu"] or s["die"]:
+        fail("final comparison")
+    s = opened()
+    s["sites"][0] = [1,3,[]]
+    command(s,"roll",4)
+    city = [m for m in s["menu"] if m[0] == "city"][0]
+    select(s,city)
+    if s["won"] != 1 or s["score"][1] != 7 or s["die"]:
+        fail("seventh point must win immediately")
+
+def long_match():
+    # Two regular commands per turn exceed the old one-action replay bound.
+    s = play(None,"start",["standard","off",2,"place"],yes,None,None)
+    for _ in range(8):
+        command(s,"step",0)
+    for turn in range(1,49):
+        command(s,"roll",1)
+        select(s,["trade"])
+        if s["won"] or s["turn"] != turn or s["die"] != 1:
+            fail("unexpected turn cap")
+        command(s,"step",0)
+    if s["won"] != 3:
+        fail("missing draw")
+
+rows = model_rows()
+long_match()
+play_card()
+maneuvers()
+finish()
+`
+	compareFixture(t, "turns", fixture, 1+8+28+108)
+}
+
+const turnHelpers = `
+def yes(*args):
+    return True
+# A synthetic campaign keeps offering all four maneuvers to exercise Standard's lock.
+def campaign(s,ask):
+    return [["move"],["attack"],["capture"],["defeat"],["remove"]]
+def resolve(s,m):
+    if m == ["attack"]:
+        for i,(owner,base,army) in enumerate(s["sites"]):
+            if owner != s["p"]:
+                s["sites"][i] = [0,0,[]]
+def command(s,op,i):
+    play(s,op,i,yes,campaign,resolve,[],provider())
+def select(s,m):
+    command(s,"step",s["menu"].index(m))
+def opened():
+    s = play(None,"start",["expansion","on",2,"place"],yes,campaign,resolve,[],provider())
+    for i in range(8):
+        if s["die"] or s["before"] or s["turn"] != 1:
+            fail("placement consumed turn time")
+        command(s,"step",0)
+    if s["menu"] or s["die"] or s["before"] or s["opening"] or s["turn"] != 1 or s["p"] != 1:
+        fail("bad start of regular play")
+    return s
+`
+
+// specscore:verifies feature/local-match#ac:timing
+// specscore:verifies feature/local-match#ac:timber
+func TestRejectedTurns(t *testing.T) {
+	th := &starlark.Thread{Name: "rejected-turn"}
+	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fixture = mockCity + turnHelpers + `
+def veto_wait(s,m):
+    return m != ["wait"]
+def blocked_wait():
+    s = opened()
+    city = provider()
+    city["permit"] = veto_wait
+    play(s,"roll",3,yes,campaign,resolve,[],city)
+def priced_wait():
+    s = opened()
+    s["cost"] = dict(s["cost"])
+    s["cost"]["wait"] = [1,0]
+    command(s,"roll",3)
+def choice(op,index):
+    s = opened()
+    s["cards"][2] = 1
+    s["bank"][2][0] = 2
+    command(s,"roll",4)
+    command(s,"step",0)
+    if not s["before"] or s["menu"] != [["wait"]]:
+        fail("private wood leaked through public phase")
+    command(s,op,index)
+def reroll():
+    s = opened()
+    command(s,"roll",2)
+    select(s,["trade"])
+    command(s,"roll",4)
+`
+	for _, tc := range []struct{ script, want string }{
+		{`blocked_wait()`, "missing safe wait"},
+		{`priced_wait()`, "wait must be free"},
+		{`choice("roll",4)`, "pre-roll choice required"},
+		{`choice("step",1)`, "stale or invalid pre-roll choice"},
+		{`reroll()`, "wrong phase"},
+	} {
+		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "rejected-turn.star", fixture+tc.script, g)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: %v", tc.script, err)
 		}
