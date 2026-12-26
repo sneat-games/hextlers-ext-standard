@@ -36,7 +36,7 @@ func TestKernel(t *testing.T) {
 		return result
 	}
 	rows := model(t)
-	if len(rows) != 419 {
+	if len(rows) != 899 {
 		t.Fatal(len(rows))
 	}
 	successes := 0
@@ -44,11 +44,11 @@ func TestKernel(t *testing.T) {
 		parts := strings.Split(row, "|")
 		facts := strings.Fields(parts[0])
 		var args starlark.Tuple
-		for _, x := range facts[:5] {
+		for _, x := range facts[:6] {
 			args = append(args, starlark.String(x))
 		}
 		decision := "spent"
-		if facts[5] == "ready" {
+		if facts[6] == "ready" {
 			decision, _ = starlark.AsString(call("propose", args...))
 		}
 		if decision != parts[1] {
@@ -58,7 +58,7 @@ func TestKernel(t *testing.T) {
 			successes++
 		}
 	}
-	if successes != 38 {
+	if successes != 80 {
 		t.Fatal(successes)
 	}
 	econ := model(t, "economy")[3:]
@@ -81,7 +81,7 @@ func TestKernel(t *testing.T) {
 			got = call("harvest", starlark.MakeInt(a), starlark.MakeInt(b))
 		default:
 			fmt.Sscan(row, &a, &b, &c, &d)
-			got = call("winner", starlark.MakeInt(a), starlark.MakeInt(b), starlark.MakeInt(c))
+			got = call("winner", starlark.MakeInt(a), starlark.NewList([]starlark.Value{starlark.MakeInt(0), starlark.MakeInt(b), starlark.MakeInt(c)}))
 			if got.String() != fmt.Sprint(d) {
 				t.Fatal(row, got)
 			}
@@ -280,4 +280,357 @@ build()
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// specscore:verifies feature/local-match#ac:production
+func TestProduction(t *testing.T) {
+	const fixture = `
+def bits(n):
+    return [(n // f) % 2 for f in (1,2,4,8)]
+
+def run():
+    s = start("standard","off")
+    configure(s,[],[])
+    out = [str(s["terrain"])]
+    # Isolate one tile, including knight-only corners for both seats.
+    s["terrain"] = [[2,1]]
+    s["tiles"] = [list(range(6))]
+    for n in [2,3,4]:
+        for mask in range(729):
+            s["sites"] = []
+            for i,factor in enumerate([1,3,9,27,81,243]):
+                home = (mask // factor) % 3
+                if home:
+                    s["sites"].append([1+(i+home-1)%n,1+i%3,[]])
+                elif i % 2:
+                    s["sites"].append([1+i%n,0,[[i,1]]])
+                else:
+                    s["sites"].append([0,0,[]])
+            for die in [1,2]:
+                s["bank"] = [[]]+[[0]*4 for _ in range(n)]
+                s["die"] = die
+                produce(s,[])
+                out.append("%d %d %d %s" % (n,mask,die,[bank[2] for bank in s["bank"][1:]]))
+    for bank in range(16):
+        for price in range(16):
+            verdict = "true" if affordable(bits(bank),bits(price)) else "false"
+            out.append("%d %d %s" % (bank,price,verdict))
+    return out
+rows = run()
+`
+	compareFixture(t, "production", fixture, 1+3*2*729+16*16)
+}
+
+func compareFixture(t *testing.T, mode, fixture string, count int) {
+	t.Helper()
+	th := &starlark.Thread{Name: mode}
+	th.SetMaxExecutionSteps(8000000)
+	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, mode+".star", fixture, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := got["rows"].(*starlark.List)
+	want := model(t, mode)[3:]
+	if len(want) != count || len(want) != rows.Len() {
+		t.Fatal(len(want), rows.Len())
+	}
+	for i, expected := range want {
+		if row, _ := starlark.AsString(rows.Index(i)); row != expected {
+			t.Fatalf("%s row %d: %s vs %s", mode, i, row, expected)
+		}
+	}
+}
+
+// Exercise the callback contract with substitute prices and output.
+// The host tests the separately versioned Farm and Iron World providers.
+// specscore:verifies feature/local-match#ac:extras
+func TestExtras(t *testing.T) {
+	th := &starlark.Thread{Name: "extras"}
+	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fixture = `
+def yes(*args):
+    return True
+def noop(*args):
+    pass
+def farm_setup(s):
+    s["cost"]["farm"] = [2,0,2,0]
+    s["bank"][1][2] = 2
+    s["paid"] = []
+    return {7:2}
+def iron_setup(s):
+    s["cost"]["city"][3] = 2
+    s["bank"][1][3] = 1
+    return {3:3}
+def bonus(s,i):
+    s["paid"].append(i)
+    if i == 7:
+        s["bank"][2][s["terrain"][i][0]] += 3
+def offers(s):
+    return [["farm",7],["farm",8],["farm",9]]
+def permit_farm(s,m):
+    return m != ["farm",8]
+def permit_iron(s,m):
+    return m != ["farm",9]
+def apply_farm(s,m):
+    if m != ["farm",7] or "built" in s:
+        fail("bad callback")
+    s["built"] = m[1]
+def offer_none(s):
+    return []
+def extra(id,setup):
+    return {"id":id,"setup":setup,"produce":noop,"offers":offer_none,"permit":yes,"apply":noop}
+def begin(extras):
+    return play(None,"start",["standard","off"],yes,None,None,extras)
+def check():
+    if propose("expansion","on","on","unknown","clear","funded") != "disabled":
+        fail("unknown kind")
+    farm = extra("farm",farm_setup)
+    farm.update({"produce":bonus, "offers":offers, "permit":permit_farm, "apply":apply_farm})
+    iron = extra("iron-world",iron_setup)
+    iron["permit"] = permit_iron
+    extras = [farm,iron]
+    s = begin(extras)
+    if s["terrain"][7] != [2,2] or s["terrain"][3] != [3,4]:
+        fail("bad overlay")
+    play(s,"roll",2,yes,None,None,extras)
+    if s["paid"] != [1,7,11,17] or s["bank"] != [[],[3,2,3,1],[1,2,3,0]]:
+        fail("wrong production",s["paid"],s["bank"])
+    if [m for m in s["menu"] if m[0] == "farm"] != [["farm",7]]:
+        fail("provider veto ignored")
+    play(s,"step",s["menu"].index(["farm",7]),yes,None,None,extras)
+    if s["built"] != 7 or s["bank"][1] != [1,2,1,1] or s["turn"] != 2:
+        fail("wrong debit or transition")
+    for n in [0,1,2]:
+        s = begin([iron])
+        s["bank"][1][3] = n
+        play(s,"roll",5,yes,None,None,[iron])
+        if (["city",22] in s["menu"]) != (n == 2):
+            fail("wrong iron budget")
+        if n == 2:
+            play(s,"step",s["menu"].index(["city",22]),yes,None,None,[iron])
+            if s["bank"][1] != [1,0,0,0] or s["sites"][22] != [1,2,[]]:
+                fail("wrong upgrade price")
+    s = begin([farm])
+    if not s["farm"] or s["iron"]:
+        fail("wrong flags")
+    s = begin([])
+    if "farm" in s or "iron" in s or "terrain" in s or s["cost"]["city"] != [1,3] or s["bank"][1] != [1,1]:
+        fail("leaked extension state")
+def malformed(s):
+    s["cost"]["city"] = [1,3]
+    return {}
+def negative(s):
+    s["bank"][1][2] = -1
+    return {}
+def not_bool(s,m):
+    return 1
+def stale_permit():
+    ext = extra("farm",farm_setup)
+    ext["offers"] = offers
+    s = begin([ext])
+    play(s,"roll",4,yes,None,None,[ext])
+    ext["permit"] = permit_farm
+    play(s,"step",s["menu"].index(["farm",8]),yes,None,None,[ext])
+def wrong_road():
+    s = play(None,"start",["standard","off",3,"place"],yes,None,None)
+    play(s,"step",0,yes,None,None)
+    s["menu"][0] = ["road",0,3]
+    play(s,"step",0,yes,None,None)
+def wrong_opening(op,index):
+    s = play(None,"start",["standard","off",2,"place"],yes,None,None)
+    play(s,op,index,yes,None,None)
+def invalid_permit():
+    ext = extra("iron-world",iron_setup)
+    ext["permit"] = not_bool
+    play(begin([ext]),"roll",4,yes,None,None,[ext])
+`
+	for _, tc := range []struct{ script, want string }{
+		{"check()", ""},
+		{`begin([extra("farm",farm_setup),extra("iron-world",farm_setup)])`, "overlapping terrain"},
+		{`begin([extra("iron-world",malformed)])`, "invalid resource vector"},
+		{`begin([extra("iron-world",negative)])`, "invalid resource vector"},
+		{`begin([extra("farm",farm_setup)]*2)`, "bad extras"},
+		{`play(begin([extra("farm",farm_setup)]),"roll",1,yes,None,None)`, "changed extras"},
+		{"wrong_road()", "stale or invalid placement"},
+		{`wrong_opening("step",-1)`, "stale or invalid placement"},
+		{`wrong_opening("step",54)`, "stale or invalid placement"},
+		{`wrong_opening("roll",1)`, "placement required"},
+		{"invalid_permit()", "invalid permit"},
+		{"stale_permit()", "stale or invalid choice"},
+		{`play(None,"start",["standard","off",1],yes,None,None)`, "bad seat count"},
+		{`play(None,"start",["standard","off",5],yes,None,None)`, "bad seat count"},
+		{`play(None,"start",["standard","off","4"],yes,None,None)`, "bad seat count"},
+		{`play(None,"start",["standard","off",4,1],yes,None,None)`, "bad start"},
+	} {
+		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "extras.star", fixture+tc.script, g)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Fatalf("%s: %v", tc.script, err)
+		}
+	}
+}
+
+// specscore:verifies feature/local-match#ac:roster
+func TestRoster(t *testing.T) {
+	const fixture = `
+def yes(*args):
+    return True
+def run():
+    out = []
+    for n,limit in [(2,16),(3,64),(4,256)]:
+        s = play(None,"start",["standard","off",n],yes,None,None)
+        homes = [[i,owner] for i,(owner,base,_) in enumerate(s["sites"]) if base]
+        out.append(str(sorted(homes,key=by_owner)))
+        out.append(str(s["roads"]))
+        if s["stock"] != [0]+[11]*n or s["lost"] != [0]*(n+1) or s["score"] != [0]+[1]*n:
+            fail("bad opening supply or scores")
+        for a,b,owner in s["roads"]:
+            if [a,b] not in s["edges"] or owner not in [s["sites"][a][0],s["sites"][b][0]]:
+                fail("bad road")
+        for mask in range(1,limit):
+            scores = [0]+[[0,1,5,7][(mask//f)%4] for f in [1,4,16,64][:n]]
+            after = [next_seat(scores,p) for p in range(1,n+1)]
+            removed = eliminated(s["score"],scores)
+            out.append("%s %d %d %s %s" % (scores[1:],winner(24*n-1,scores),winner(24*n,scores),after,removed))
+        for turn in range(1,24*n+1):
+            p = 1+(turn-1)%n
+            if s["p"] != p or s["turn"] != turn:
+                fail("seat skipped")
+            play(s,"roll",4,yes,None,None)
+            if [m[1] for m in s["menu"] if m[0] == "city"] != [[22,31,14,39][p-1]]:
+                fail("opponent upgrade")
+            play(s,"step",0,yes,None,None)
+            if s["won"] != (n+1 if turn == 24*n else 0):
+                fail("wrong action cap")
+    return out
+def by_owner(home):
+    return home[1]
+def removal():
+    for n in [3,4]:
+        s = start("expansion","on",n)
+        s["farm"] = True
+        s["farms"] = [2,1]+[0]*17
+        s["sites"][31] = [0,0,[]]
+        s["sites"][36] = [2,0,[[4,1]]]
+        apply_move(s,["wait"],None,[])
+        if s["won"] or s["p"] != 3 or s["lost"][2] != 1 or s["stock"][2] != 11:
+            fail("elimination or road refund")
+        if s["sites"][36] != [0,0,[]] or s["farms"][:2] != [0,1] or len(s["roads"]) != n-1:
+            fail("uncleared property")
+        if any([owner == 2 for a,b,owner in s["roads"]]):
+            fail("retained road")
+        s["p"] = n
+        apply_move(s,["wait"],None,[])
+        if s["p"] != 1 or s["lost"][2] != 1:
+            fail("turn order or repeated loss")
+        for home in [22,31,14,39][:n-1]:
+            s["sites"][home] = [0,0,[]]
+        s["p"] = n
+        apply_move(s,["wait"],None,[])
+        if s["won"] != n:
+            fail("last survivor")
+    if winner(72,[0,5,3,3]) != 1 or winner(72,[0,5,5,3]) != 4:
+        fail("only highest ties draw")
+    if winner(5,[0,1,3,7]) != 3 or winner(7,[0,2,2,1,7]) != 4:
+        fail("first to seven")
+    s = start("standard","off",4)
+    s["sites"][17] = [3,0,[[9,1]]]
+    if ["road",12,17] in candidates(s,yes,None) or ["settle",17] in candidates(s,yes,None):
+        fail("growth through third player")
+rows = run()
+removal()
+`
+	compareFixture(t, "roster", fixture, 6+15+63+255)
+}
+
+// specscore:verifies feature/local-match#ac:placement
+// specscore:verifies feature/local-match#ac:spacing
+func TestPlacement(t *testing.T) {
+	const fixture = `
+def yes(*args):
+    return True
+def setup(s):
+    # A deliberately unaffordable upgrade must not affect starting pieces.
+    s["cost"]["city"][3] = 100
+    return {3:3,7:2}
+def check_opening(mode,n,extras):
+    s = play(None,"start",[mode,"off",n,"place"],yes,None,None,extras)
+    if s["roads"] or any(s["score"]) or s["stock"] != [0]+[12]*n:
+        fail("occupied island")
+    out = []
+    expected = [bank[:] for bank in s["bank"]]
+    for i in range(1,4*n+1):
+        p,choices = s["p"],s["menu"]
+        if s["opening"] != i or s["die"] or s["won"] or s["turn"] != 1:
+            fail("wrong placement state")
+        if i == 1:
+            first = choices[0][1]
+        kind = choices[0][0]
+        if any([m[0] != kind for m in choices]):
+            fail("unexpected action")
+        if kind == "road":
+            options = [m[1:] for m in choices]
+            if any([s["openingSite"] not in edge for edge in options]):
+                fail("unrelated edge")
+        else:
+            options = [m[1] for m in choices]
+            if s["openingSite"] != -1:
+                fail("unfinished road")
+            if i > 2*n:
+                for j,tile in enumerate(s["tiles"]):
+                    if options[0] in tile:
+                        expected[p][s["terrain"][j][0]] += 1
+        out.append("%d %d %s %s" % (i,p,kind,options))
+        play(s,"step",0,yes,None,None,extras)
+        if s["bank"] != expected:
+            fail("wrong grant or unexpected payment")
+    if s["opening"] or s["p"] != 1 or s["menu"] or s["turn"] != 1 or s["openingSite"] != -1:
+        fail("unfinished setup")
+    if len(s["roads"]) != 2*n or s["stock"] != [0]+[10]*n or s["score"] != [0]+[3 if mode=="expansion" else 2]*n:
+        fail("wrong stock or scores")
+    for p in range(1,n+1):
+        if len([r for r in s["roads"] if r[2] == p]) != 2:
+            fail("wrong road owner")
+        if sorted([base for owner,base,_ in s["sites"] if owner == p]) != [1,2 if mode=="expansion" else 1]:
+            fail("wrong starting homes")
+    if not extras:
+        # Roll a pip touching seat one's first home and verify the tile credit.
+        die = [s["terrain"][j][1] for j,tile in enumerate(s["tiles"]) if first in tile][0]
+        expected[1][0] += 1 + int(die <= 3)
+        expected[1][1] += 1 + int(die > 3)
+        for j,tile in enumerate(s["tiles"]):
+            resource,pip = s["terrain"][j]
+            if pip == die:
+                for p in range(1,n+1):
+                    if any([s["sites"][v][0] == p for v in tile]):
+                        expected[p][resource] += 1
+        play(s,"roll",die,yes,None,None)
+        if s["bank"] != expected:
+            fail("ordinary tiles did not produce")
+    return out
+def run():
+    out = []
+    for extras in [[],[{"id":"iron-world","setup":setup}]]:
+        for n in [2,3,4]:
+            for mode in ["standard","expansion"]:
+                out.extend(check_opening(mode,n,extras))
+    s = start("standard","off")
+    if ["settle",17] in candidates(s,yes,None):
+        fail("settlement next to home")
+    s["roads"].append([12,17,1])
+    if ["settle",12] not in candidates(s,yes,None):
+        fail("two edges apart must be legal")
+    s["sites"][8] = [2,1,[]]
+    if ["settle",12] in candidates(s,yes,None):
+        fail("settlement next to opponent")
+    return out
+rows = run()
+`
+	compareFixture(t, "placement", fixture, 2*2*4*(2+3+4))
 }

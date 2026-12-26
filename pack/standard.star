@@ -5,7 +5,9 @@ COST = {
     "attack":[0,0], "remove":[0,0], "capture":[0,0], "defeat":[0,0],
 }
 
-def propose(mode, combat, kind, clear, funded):
+def propose(mode, combat, farm, kind, clear, funded):
+    if (kind == "farm" and farm != "on") or (kind != "farm" and kind not in COST):
+        return "disabled"
     if kind == "metropolis" and mode != "expansion":
         return "disabled"
     if kind in ("recruit","promote") and mode != "expansion" and combat != "on":
@@ -17,14 +19,42 @@ def propose(mode, combat, kind, clear, funded):
 def harvest(ranks, die):
     return [1 + int(die <= 3), 1 + int(die > 3) + (ranks if die == 6 else 0)]
 
-def winner(turn, own, other):
-    if own >= 7 or other == 0:
-        return 1
-    if turn < 48:
+# specscore:implements feature/local-match#req:roster
+def winner(turn, scores):
+    seats = len(scores)-1
+    living = [p for p in range(1,seats+1) if scores[p] > 0]
+    high = max(scores)
+    if len(living) > 1 and high < 7 and turn < 24*seats:
         return 0
-    return 3 if own == other else (1 if own > other else 2)
+    leaders = [p for p in living if scores[p] == high]
+    return leaders[0] if len(leaders) == 1 else seats+1
 
-def start(mode, combat):
+def next_seat(scores, p):
+    seats = len(scores)-1
+    for i in range(seats):
+        other = (p+i)%seats+1
+        if scores[other]:
+            return other
+    fail("no surviving seats")
+
+def eliminated(before, after):
+    return [p for p in range(1,len(before)) if before[p] > 0 and after[p] == 0]
+
+def eliminate(s, seat):
+    for i,(owner,_,_) in enumerate(s["sites"]):
+        if owner == seat:
+            s["sites"][i] = [0,0,[]]
+    if s.get("farm",False):
+        for i,owner in enumerate(s["farms"]):
+            if owner == seat:
+                s["farms"][i] = 0
+    roads = [r for r in s["roads"] if r[2] != seat]
+    s["lost"][seat] += len(s["roads"])-len(roads)
+    s["roads"] = roads
+
+def start(mode, combat, seats=2):
+    if type(seats) != "int" or seats < 2 or seats > 4:
+        fail("bad seat count")
     if mode not in ("standard","expansion") or combat not in ("off","on"):
         fail("bad profile")
     # specscore:implements feature/local-match#req:intersections
@@ -43,14 +73,76 @@ def start(mode, combat):
             sides[(min(a,b),max(a,b))] = True
     edges = [list(pair) for pair in sorted(sides)]
     sites = [[0,0,[]] for _ in coords]
-    sites[22], sites[31] = [1,1,[]], [2,1,[]]
+    for i,v in enumerate([22,31,14,39][:seats]):
+        sites[v] = [i+1,1,[]]
+    roads = [[17,22,1],[31,36,2],[9,14,3],[39,44,4]][:seats]
     return {"mode":mode, "combat":combat, "coords":coords, "tiles":tiles, "edges":edges, "sites":sites,
-            "roads":[[17,22,1],[31,36,2]], "stock":[0,11,11], "lost":[0,0,0],
-            "p":1, "turn":1, "score":[0,1,1], "bank":[[],[1,1],[1,1]],
+            "roads":roads, "stock":[0]+[11]*seats, "lost":[0]*(seats+1),
+            "p":1, "turn":1, "score":[0]+[1]*seats, "bank":[[]]+[[1,1] for _ in range(seats)],
             "won":0, "die":0, "cost":COST, "menu":[]}
+
+# specscore:implements feature/local-match#req:spacing
+def blocked_sites(s):
+    blocked = {}
+    for a,b in s["edges"]:
+        if s["sites"][a][1] or s["sites"][b][1]:
+            blocked[a], blocked[b] = True, True
+    return blocked
+
+# specscore:implements feature/local-match#req:placement
+def base_terrain():
+    return [[i%2,1+min(i,18-i)%6] for i in range(19)]
+
+def begin_placement(s):
+    n = len(s["score"])-1
+    s["sites"] = [[0,0,[]] for _ in s["coords"]]
+    s["score"] = [0]*(n+1)
+    s["roads"] = []
+    s["stock"] = [0]+[12]*n
+    s["terrain"] = base_terrain()
+    s["opening"], s["openingSite"] = 1,-1
+
+def placement_menu(s):
+    if s["opening"] % 2 == 0:
+        used = {(a,b): True for a,b,_ in s["roads"]}
+        return [["road",a,b] for a,b in s["edges"] if s["openingSite"] in (a,b) and (a,b) not in used]
+    second = s["opening"] > 2*(len(s["score"])-1)
+    kind = "city" if second and s["mode"] == "expansion" else "settle"
+    blocked = blocked_sites(s)
+    resources = [[] for _ in s["sites"]]
+    for i,tile in enumerate(s["tiles"]):
+        for v in tile:
+            resources[v].append(s["terrain"][i][0])
+    order = [(-len(r),int(3 not in r),int(2 not in r),v) for v,r in enumerate(resources) if v not in blocked]
+    return [[kind,key[3]] for key in sorted(order)]
+
+def place(s,m):
+    p, n = s["p"], len(s["score"])-1
+    if m[0] == "road":
+        s["roads"].append([m[1],m[2],p])
+        s["stock"][p] -= 1
+        s["openingSite"] = -1
+    else:
+        v = m[1]
+        base = 2 if m[0] == "city" else 1
+        s["sites"][v] = [p,base,[]]
+        s["score"][p] += base
+        s["openingSite"] = v
+        if s["opening"] > 2*n:
+            for i,tile in enumerate(s["tiles"]):
+                if v in tile:
+                    s["bank"][p][s["terrain"][i][0]] += 1
+    if s["opening"] == 4*n:
+        s["opening"], s["p"], s["menu"] = 0,1,[]
+    else:
+        s["opening"] += 1
+        pair = (s["opening"]-1)//2
+        s["p"] = pair+1 if pair < n else 2*n-pair
+        s["menu"] = placement_menu(s)
 
 def candidates(s, ask, campaign):
     p, sites = s["p"], s["sites"]
+    blocked = blocked_sites(s)
     out = [["wait"],["trade"]]
     ends = {}
     taken = {}
@@ -59,9 +151,9 @@ def candidates(s, ask, campaign):
         if p == owner:
             ends[a], ends[b] = True, True
     for i,(owner,base,army) in enumerate(sites):
-        if owner == 3-p or (not owner and i not in ends):
+        if (owner and owner != p) or (not owner and i not in ends):
             continue
-        if not base and i in ends:
+        if not base and i in ends and i not in blocked:
             out.append(["settle",i])
         if base == 1 and ask("develop","settlement","city","own"):
             out.append(["city",i])
@@ -84,22 +176,67 @@ def candidates(s, ask, campaign):
         out.extend(campaign(s,ask))
     return out
 
-def menu(s, ask, campaign):
-    wood,ore = s["bank"][s["p"]]
+# specscore:implements feature/local-match#req:production
+# specscore:implements feature/local-match#req:extras
+def configure(s, extras, ids):
+    s["farm"] = "farm" in ids
+    s["iron"] = "iron-world" in ids
+    s["terrain"] = base_terrain()
+    s["bank"] = [[]]+[[1,1,0,0] for _ in s["score"][1:]]
+    s["cost"] = {k: price + [0,0] for k,price in COST.items()}
+    claimed = {}
+    for ext in extras:
+        for i,resource in ext["setup"](s).items():
+            if type(i) != "int" or i < 0 or i >= len(s["tiles"]) or i in claimed:
+                fail("invalid or overlapping terrain")
+            if type(resource) != "int" or resource < 0 or resource >= 4:
+                fail("invalid resource")
+            claimed[i] = True
+            s["terrain"][i][0] = resource
+    check_resources(s)
+
+def check_resources(s):
+    if len(s["bank"]) != len(s["score"]):
+        fail("invalid seats")
+    for vector in s["cost"].values() + s["bank"][1:]:
+        if len(vector) != 4 or any([type(n) != "int" or n < 0 for n in vector]):
+            fail("invalid resource vector")
+
+def produce(s, extras):
+    for i,(resource,pip) in enumerate(s["terrain"]):
+        if pip == s["die"]:
+            owners = {s["sites"][v][0]: True for v in s["tiles"][i] if s["sites"][v][1] > 0}
+            for seat in owners:
+                s["bank"][seat][resource] += 1
+            for ext in extras:
+                ext["produce"](s,i)
+
+def affordable(bank, price):
+    return len(bank) == len(price) and all([n <= bank[i] for i,n in enumerate(price)])
+
+def menu(s, ask, campaign, extras):
+    bank = s["bank"][s["p"]]
+    options = candidates(s,ask,campaign)
+    for ext in extras:
+        options.extend(ext["offers"](s))
     moves = []
-    for m in candidates(s,ask,campaign):
-        w,o = COST[m[0]]
-        funded = "funded" if w <= wood and o <= ore else "short"
-        if propose(s["mode"],s["combat"],m[0],"clear",funded) == "allowed":
+    farm = "on" if s.get("farm",False) else "off"
+    for m in options:
+        permits = [ext["permit"](s,m) for ext in extras]
+        if any([type(p) != "bool" for p in permits]):
+            fail("invalid permit")
+        price = s["cost"][m[0]]
+        funded = "funded" if affordable(bank,price) else "short"
+        clear = "clear" if all(permits) else "blocked"
+        if propose(s["mode"],s["combat"],farm,m[0],clear,funded) == "allowed":
             moves.append(m)
     return moves
 
-def apply_move(s, m, resolve):
+def apply_move(s, m, resolve, extras):
     k, p, sites = m[0], s["p"], s["sites"]
-    w,o = COST[k]
     bank = s["bank"][p]
-    bank[0] -= w
-    bank[1] -= o
+    for i,n in enumerate(s["cost"][k]):
+        bank[i] -= n
     if k == "trade":
         bank[1] += 1
     elif k == "road":
@@ -115,26 +252,52 @@ def apply_move(s, m, resolve):
         for unit in sites[m[1]][2]:
             if unit[0] == m[2]:
                 unit[1] += 1
+    elif k == "farm":
+        for ext in extras:
+            ext["apply"](s,m)
     elif k != "wait":
         resolve(s,m)
-    s["score"] = [0,0,0]
+    before = s["score"]
+    s["score"] = [0]*len(before)
     for owner,base,_ in sites:
         s["score"][owner] += base
-    result = winner(s["turn"],s["score"][p],s["score"][3-p])
-    s["won"] = [0,p,3-p,3][result]
+    for seat in eliminated(before,s["score"]):
+        eliminate(s,seat)
+    s["won"] = winner(s["turn"],s["score"])
     s["menu"] = []
     s["die"] = 0
-    if not result:
-        s["p"] = 3-p
+    if not s["won"]:
+        s["p"] = next_seat(s["score"],p)
         s["turn"] += 1
 
 # Backend contract: pass only a private mutable copy, commit only on success.
-def play(s, op, arg, ask, campaign, resolve):
+def play(s, op, arg, ask, campaign, resolve, extras=[]):
+    ids = [ext["id"] for ext in extras]
+    if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
+        fail("bad extras")
     if op == "start" and s == None:
-        return start(arg[0],arg[1])
+        if type(arg) != "list" or len(arg) not in (2,3,4) or (len(arg) == 4 and arg[3] != "place"):
+            fail("bad start")
+        s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
+        if len(arg) == 4:
+            begin_placement(s)
+        if extras:
+            configure(s,extras,ids)
+        if len(arg) == 4:
+            s["menu"] = placement_menu(s)
+        return s
+    if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
+        fail("changed extras")
     if s["won"] or type(arg) != "int":
         fail("invalid command")
-    if op == "roll" and not s["die"] and 1 <= arg and arg <= 6:
+    if s.get("opening",0):
+        if op != "step":
+            fail("placement required")
+        choices = placement_menu(s)
+        if choices != s["menu"] or arg < 0 or arg >= len(choices):
+            fail("stale or invalid placement")
+        place(s,choices[arg])
+    elif op == "roll" and not s["die"] and 1 <= arg and arg <= 6:
         p = s["p"]
         s["die"] = arg
         ranks = 0
@@ -144,12 +307,18 @@ def play(s, op, arg, ask, campaign, resolve):
                     ranks += rank
         for i,n in enumerate(harvest(ranks,arg)):
             s["bank"][p][i] += n
-        s["menu"] = menu(s,ask,campaign)
+        if "terrain" in s:
+            produce(s,extras)
+        if extras:
+            check_resources(s)
+        s["menu"] = menu(s,ask,campaign,extras)
     elif op == "step" and s["die"]:
-        moves = menu(s,ask,campaign)
+        moves = menu(s,ask,campaign,extras)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
             fail("stale or invalid choice")
-        apply_move(s,moves[arg],resolve)
+        apply_move(s,moves[arg],resolve,extras)
+        if extras:
+            check_resources(s)
     else:
         fail("wrong phase")
     return s
