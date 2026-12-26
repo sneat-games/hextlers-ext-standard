@@ -1,6 +1,6 @@
 # specscore:implements feature/local-match#req:turn
 COST = {
-    "wait":[0,0], "trade":[2,0], "road":[1,0], "settle":[2,1], "city":[1,3],
+    "wait":[0,0], "trade":[0,0], "road":[1,0], "settle":[2,1], "city":[1,3],
     "metropolis":[2,4], "recruit":[1,1], "promote":[0,2], "move":[0,0],
     "attack":[0,0], "remove":[0,0], "capture":[0,0], "defeat":[0,0],
 }
@@ -89,8 +89,14 @@ def blocked_sites(s):
             blocked[a], blocked[b] = True, True
     return blocked
 
+# specscore:implements feature/local-match#req:dice
+TOKENS = [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
+
 # specscore:implements feature/local-match#req:placement
-def base_terrain():
+def base_terrain(placed=False):
+    if placed:
+        return [[i%2,pip] for i,pip in enumerate(TOKENS)]
+    # Single-die terrain is confined to the fixed, non-placement fixtures.
     return [[i%2,1+min(i,18-i)%6] for i in range(19)]
 
 # specscore:implements feature/local-match#req:timing
@@ -146,7 +152,9 @@ def begin_placement(s):
     s["score"] = [0]*(n+1)
     s["roads"] = []
     s["stock"] = [0]+[12]*n
-    s["terrain"] = base_terrain()
+    s["terrain"] = base_terrain(True)
+    s["odds"] = [6-magnitude(7-pip) for pip in TOKENS]
+    s["dice"], s["awards"] = [],[]
     s["opening"], s["openingSite"] = 1,-1
     s["clock"], s["before"], s["cards"] = CLOCK,False,[0]*(n+1)
     s["serial"], s["maneuvered"], s["recruited"] = 0,False,False
@@ -192,7 +200,7 @@ def place(s,m):
 def candidates(s, ask, campaign):
     p, sites = s["p"], s["sites"]
     blocked = blocked_sites(s)
-    out = [["wait"],["trade"]]
+    out = [["wait"]]
     ends = {}
     taken = {}
     for a,b,owner in s["roads"]:
@@ -230,7 +238,7 @@ def candidates(s, ask, campaign):
 def configure(s, extras, ids):
     s["farm"] = "farm" in ids
     s["iron"] = "iron-world" in ids
-    s["terrain"] = base_terrain()
+    s["terrain"] = base_terrain("opening" in s)
     s["bank"] = [[]]+[[1,1,0,0] for _ in s["score"][1:]]
     s["cost"] = {k: price + [0,0] for k,price in COST.items()}
     claimed = {}
@@ -259,7 +267,7 @@ def uses_city(mode, placed):
 def city_provider(s, city):
     if not uses_city(s["mode"],"opening" in s):
         return None
-    hooks = ["setup","produce","offers","permit","apply"]
+    hooks = ["setup","produce","offers","permit","apply","event"]
     if type(city) != "dict" or any([type(city.get(h)) != "function" for h in hooks]):
         fail("missing city provider")
     return city
@@ -284,12 +292,58 @@ def improvement(m):
             type(m[1]) == "int" and m[1] in (0,1,2) and
             type(m[2]) == "int" and m[2] >= 1 and m[2] <= 5)
 
+# specscore:implements feature/local-match#req:timber
+def award_cards(s,city,red,event):
+    p, seats, before = s["p"], len(s["score"])-1, s["cards"][:]
+    city["event"](s,red,event)
+    cards, awards = s.get("cards"), s.get("awards")
+    if (type(cards) != "list" or len(cards) != seats+1 or cards[0] != 0 or
+        any([type(n) != "int" or n not in (0,1) for n in cards]) or
+        type(awards) != "list" or any([type(seat) != "int" for seat in awards])):
+        fail("invalid event cards")
+    granted = []
+    for i in range(seats):
+        seat = (p+i-1)%seats+1
+        if cards[seat] != before[seat]:
+            if not s["score"][seat] or cards[seat] != 1:
+                fail("invalid grant")
+            granted.append(seat)
+    if awards != granted:
+        fail("wrong awards")
+
+# specscore:implements feature/local-match#req:dice
+def roll(s,arg,city):
+    if "opening" not in s:
+        if type(arg) != "int" or arg < 1 or arg > 6:
+            fail("wrong phase")
+        s["die"] = arg
+        return arg
+    expected = 3 if city != None else 2
+    if (type(arg) != "list" or len(arg) != expected or
+        any([type(face) != "int" or face < 1 or face > 6 for face in arg])):
+        fail("invalid dice")
+    white, red = arg[:2]
+    s["dice"], s["die"], s["awards"] = arg[:], white+red, []
+    if city != None:
+        award_cards(s,city,red,arg[2])
+    return white
+
+# specscore:implements feature/local-match#req:production
 def produce(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
         if pip == s["die"]:
-            owners = {s["sites"][v][0]: True for v in s["tiles"][i] if s["sites"][v][1] > 0}
-            for seat in owners:
-                s["bank"][seat][resource] += 1
+            if "opening" in s:
+                for v in s["tiles"][i]:
+                    seat, level, _ = s["sites"][v]
+                    if level:
+                        s["bank"][seat][resource] += 2 if s["mode"] == "standard" and level == 2 else 1
+            else:
+                # Preserve the fixed fixture's one payment per owner.
+                owners = {s["sites"][v][0]: True for v in s["tiles"][i] if s["sites"][v][1] > 0}
+                for seat in owners:
+                    s["bank"][seat][resource] += 1
+            # Farm runs once per matching tile. The city provider counts its
+            # own eligible buildings when paying the guild commodity.
             for ext in extras:
                 ext["produce"](s,i)
             if city != None:
@@ -298,6 +352,123 @@ def produce(s, extras, city=None):
 def affordable(bank, price):
     return len(bank) == len(price) and all([n <= bank[i] for i,n in enumerate(price)])
 
+# specscore:implements feature/local-match#req:ports
+def new_market(s):
+    farm, iron = s.get("farm",False), s.get("iron",False)
+    kinds = [0,1] + ([2] if farm else []) + ([3] if iron else []) + ([4,5,6] if "goods" in s else [])
+    # Every fifth coastal side, clockwise. A disabled specialty becomes generic.
+    ports = [[6,10,0],[32,37,-1],[49,53,2 if farm else -1],
+             [43,47,1],[16,21,-1],[0,4,3 if iron else -1]]
+    market = {"rev":0,"ports":ports,"kinds":kinds,"used":[],"sent":0,"offer":None}
+    market["rates"] = port_rates(s,market)
+    return market
+
+def port_rates(s,market):
+    controlled = {}
+    for a,b,kind in market["ports"]:
+        for i in [a,b]:
+            owner,level,_ = s["sites"][i]
+            if owner == s["p"] and level in (1,2,3):
+                controlled[kind] = True
+    regular = 3 if -1 in controlled else 4
+    rates = [0]*7
+    for kind in market["kinds"]:
+        rates[kind] = 2 if kind in controlled else regular
+    return rates
+
+# specscore:implements feature/local-match#req:market
+def valid_basket(kinds,basket):
+    return (type(basket) == "list" and len(basket) == 7 and
+            all([type(n) == "int" and 0 <= n and n <= 99 and (i in kinds or n == 0)
+                 for i,n in enumerate(basket)]) and any(basket))
+
+def valid_pair(kinds,give,take):
+    return (valid_basket(kinds,give) and valid_basket(kinds,take) and
+            not any([give[i] and take[i] for i in kinds]))
+
+def bank_price(rates,give,take):
+    paid = [i for i,n in enumerate(give) if n]
+    return (len(paid) == 1 and give[paid[0]] == rates[paid[0]] and
+            [n for n in take if n] == [1])
+
+def wallet(s,p):
+    raw = s["bank"][p]
+    return raw + [0]*(4-len(raw)) + (s["goods"][p] if "goods" in s else [0]*3)
+
+def transfer(s,p,give,take):
+    updated = [n-give[i]+take[i] for i,n in enumerate(wallet(s,p))]
+    s["bank"][p] = updated[:len(s["bank"][p])]
+    if "goods" in s:
+        s["goods"][p] = updated[4:]
+
+def eligible(s,peer):
+    return (type(peer) == "int" and peer > 0 and peer < len(s["score"]) and
+            peer != s["p"] and s["score"][peer] > 0 and peer not in s["market"]["used"])
+
+# The host authenticates the active seat, or the addressed peer for a reply/pass.
+# Responses, including counters, use the active seat's point of view.
+def trade(s,arg,extras,city):
+    if ("market" not in s or s["opening"] or s["before"] or not s["die"] or
+        not s["score"][s["p"]] or type(arg) != "list" or len(arg) < 2):
+        fail("trade unavailable")
+    market, p = s["market"], s["p"]
+    cmd, rev = arg[:2]
+    sizes = {"bank":4,"offer":5,"reply":5,"pass":3,"accept":3,"cancel":2}
+    if type(cmd) != "string" or sizes.get(cmd) != len(arg) or type(rev) != "int" or rev != market["rev"]:
+        fail("invalid or stale trade")
+    offer, kinds = market["offer"], market["kinds"]
+    peer = 0
+    if cmd in ("bank","offer"):
+        give, take = arg[2:4]
+        if offer != None or not valid_pair(kinds,give,take) or not affordable(wallet(s,p),give):
+            fail("unavailable terms")
+        if cmd == "offer":
+            peers = arg[4]
+            if (market["sent"] >= 3 or type(peers) != "list" or not peers or
+                not all([eligible(s,i) for i in peers]) or len({i:True for i in peers}) != len(peers)):
+                fail("unavailable audience")
+            market["sent"] += 1
+            market["offer"] = {"give":give[:],"take":take[:],"peers":peers[:],"replies":{}}
+            return
+        if not bank_price(port_rates(s,market),give,take):
+            fail("wrong bank price")
+    else:
+        if offer == None:
+            fail("no current offer")
+        if cmd == "cancel":
+            market["offer"] = None
+            return
+        peer = arg[2]
+        if not eligible(s,peer) or peer not in offer["peers"]:
+            fail("unavailable peer")
+        replies, key = offer["replies"], str(peer)
+        if cmd == "pass":
+            if key in replies and replies[key] == None:
+                fail("already declined")
+            replies[key] = None
+            return
+        if cmd == "reply":
+            give, take = arg[3:]
+            if key in replies or not valid_pair(kinds,give,take) or not affordable(wallet(s,peer),take):
+                fail("unavailable reply")
+            replies[key] = [give[:],take[:]]
+            return
+        # Confirmation cannot substitute new terms. Either party may now be short.
+        if replies.get(key) == None:
+            fail("no assent")
+        give, take = replies[key]
+        if not affordable(wallet(s,p),give) or not affordable(wallet(s,peer),take):
+            fail("trade unavailable")
+    # Only settlement incurs a turn action and invokes other providers' vetoes.
+    for ext in extras + ([city] if city != None else []):
+        if ext["permit"](s,["trade",peer,give[:],take[:]]) != True:
+            fail("trade blocked")
+    transfer(s,p,give,take)
+    if peer:
+        transfer(s,peer,take,give)
+        market["used"].append(peer)
+    market["offer"] = None
+
 def menu(s, ask, campaign, extras, city=None):
     bank = s["bank"][s["p"]]
     options = candidates(s,ask,campaign)
@@ -305,6 +476,8 @@ def menu(s, ask, campaign, extras, city=None):
         options.extend(ext["offers"](s))
     if any([m[0] == "improve" for m in options]):
         fail("improvement outside city offers")
+    if any([m[0] == "trade" for m in options]):
+        fail("trades require market commands")
     if city != None:
         tracks = {}
         for m in city["offers"](s):
@@ -341,9 +514,7 @@ def apply_ordinary(s, m, resolve, extras):
     bank = s["bank"][p]
     for i,n in enumerate(s["cost"][k]):
         bank[i] -= n
-    if k == "trade":
-        bank[1] += 1
-    elif k == "road":
+    if k == "road":
         s["stock"][p] -= 1
         s["roads"].append([m[1],m[2],p])
     elif k in ("settle","city","metropolis"):
@@ -370,7 +541,6 @@ def apply_ordinary(s, m, resolve, extras):
 def apply_move(s, m, resolve, extras, city=None):
     if m[0] == "improve":
         city["apply"](s,m)
-        s["cards"][s["p"]] = 1
     elif m[0] != "wait":
         apply_ordinary(s,m,resolve,extras)
     before = s["score"]
@@ -384,6 +554,8 @@ def apply_move(s, m, resolve, extras, city=None):
     s["menu"] = []
     if ended or s["won"]:
         s["die"] = 0
+        if "opening" in s:
+            s["dice"], s["awards"] = [],[]
         if not s["won"]:
             rotate(s)
 
@@ -406,14 +578,18 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             check_city(s)
             check_resources(s)
         if len(arg) == 4:
+            s["market"] = new_market(s)
             s["menu"] = placement_menu(s)
         return s
     city = city_provider(s,city)
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
-    if s["won"] or type(arg) != "int":
+    if s["won"] or (op not in ("market","roll") and type(arg) != "int"):
         fail("invalid command")
-    if s.get("opening",0):
+    before_turn = s["turn"]
+    if op == "market":
+        trade(s,arg,extras,city)
+    elif s.get("opening",0):
         if op != "step":
             fail("placement required")
         choices = placement_menu(s)
@@ -424,15 +600,15 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         if op != "step":
             fail("pre-roll choice required")
         decide_before(s,arg)
-    elif op == "roll" and not s["die"] and 1 <= arg and arg <= 6:
+    elif op == "roll" and not s["die"]:
         p = s["p"]
-        s["die"] = arg
+        white = roll(s,arg,city)
         ranks = 0
         for owner,_,army in s["sites"]:
             if owner == p:
                 for _,rank in army:
                     ranks += rank
-        for i,n in enumerate(harvest(ranks,arg)):
+        for i,n in enumerate(harvest(ranks,white)):
             s["bank"][p][i] += n
         if "terrain" in s:
             produce(s,extras,city)
@@ -443,7 +619,15 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         apply_move(s,moves[arg],resolve,extras,city)
     else:
         fail("wrong phase")
-    if extras or city != None:
+    if "market" in s:
+        market = s["market"]
+        market["rev"] += 1
+        if op != "market":
+            market["offer"] = None
+            if before_turn != s["turn"]:
+                market["used"], market["sent"] = [],0
+            market["rates"] = port_rates(s,market)
+    if extras or city != None or "market" in s:
         check_resources(s)
     if city != None:
         check_city(s)

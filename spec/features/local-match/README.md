@@ -52,27 +52,83 @@ New habitations require an empty building site at least two edges from every exi
 
 #### REQ: turn
 
-After placement, cycle through the surviving seats. Each seat has twelve road pieces in total, including every road placed during the opening. A turn harvests one wood and one ore, plus a roll bonus of wood on 1–3 or ore on 4–6. On six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Bank exchange trades two wood for one ore. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
+After placement, cycle through the surviving seats. Each seat has twelve road pieces in total, including every road placed during the opening. A turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
 Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
+
+#### REQ: ports
+
+The active player needs one stone. Before placing a settlement, they can see which coastal sites would let them pay less wood. In player games expose six non-overlapping ports, clockwise every fifth coastal edge. Each entry in `market.ports` is a pair of ascending site IDs followed by the payment kind, or −1 for generic.
+
+| Edge | Specialty |
+|---|---|
+| 6–10 | Wood |
+| 32–37 | Generic |
+| 49–53 | Brick with Farm, otherwise generic |
+| 43–47 | Stone |
+| 16–21 | Generic |
+| 0–4 | Iron with Iron World, otherwise generic |
+
+Owning a settlement, city or metropolis on either endpoint controls the port. Roads and bare knights grant nothing. Recompute the active seat’s `market.rates` after placement, upgrades, rotation and conquest. Charge the lowest single rate for the **paid** card. A matching specialist charges two. Generic charges three for any enabled kind including commodities. Otherwise charge four. Disabled kinds have rate zero and cannot be traded.
+
+#### REQ: market
+
+After rolling, the active player sends one private offer to one or more living opponents or trades with the bank. Use `play` with operation `market` and a list argument. The host authenticates the active seat except for a reply or pass, where it authenticates the named recipient. The host supplies only trusted state from the last successful command, processes one command at a time and discards any failed transition. Fixed fixtures, setup, pre-roll and completed games exclude the market.
+
+`market.rev` starts at zero and advances once per accepted roll, step or market command. Reject stale revisions and malformed commands. `give` and `take` always describe **the active seat’s** side, including counteroffers. Each is a seven-slot list of integers from 0 to 99 in wood, stone, brick, iron, paper, coin and cloth order. Both lists must contain cards. No kind may appear on both sides. `market.kinds` holds enabled indices, with brick from Farm, iron from Iron World and commodities from Cities & Knights. Action cards are excluded.
+
+| Argument | Effect |
+|---|---|
+| `["bank", rev, give, take]` | Pay exactly one quoted lot of one kind for exactly one different card. Bank supply is unlimited as in production. |
+| `["offer", rev, give, take, peers]` | Publish any valid pair to distinct eligible seats. Check only the sender’s funds. Count one of three sends per turn even if later cancelled. |
+| `["reply", rev, peer, give, take]` | Approve the proposed terms or suggest a different pair. Record one reply, checking only what this peer would pay. |
+| `["pass", rev, peer]` | Decline or withdraw this peer’s reply. No further response from this peer for that offer. |
+| `["accept", rev, peer]` | Settle only this peer’s recorded terms after rechecking both hands. Close the whole offer and mark the partner used. |
+| `["cancel", rev]` | Close the entire offer without spending cards or restoring a send. |
+
+`market.offer` is `null` until publication. While open it contains `give`, `take`, `peers` and `replies`. Copy the published terms and each reply. A missing reply key means pending. A string seat key maps to the response pair or `null` for a pass. No second offer or bank exchange while an offer is open. An ordinary move, End turn or timeout invalidates the offer. Clear both `market.sent` and `market.used` on turn rotation. Exclude self, eliminated seats and already settled partners.
+
+Only a bank exchange or confirmed deal transfers cards, invokes the selected resource and city permit hooks with `["trade", peer, give, take]` (peer zero for bank), consumes a `trade` action and earns one ten-second bonus. A veto aborts the whole operation. Costs come from the approved terms. Exclude trades from ordinary menus. Keep the existing turn, dice and production, refresh the menu and conserve each exchanged card between the players. Count one `turn.played` / `standard.actions` for a settlement. The host records all market commands for replay and discloses only completed terms to bystanders during play.
 
 #### REQ: timing
 
 In player matches placement is untimed. A fresh roll starts a 60-second turn. Each successful post-roll action that continues play adds ten seconds to the current deadline. Award nothing for a preview, invalid input, placement, pre-roll action, roll or End turn. The host measures elapsed time and binds commands to the current phase. The pack exposes the clock policy in seconds and processes timeouts as choice zero. Both regular and pre-roll menus must begin with a free `["wait"]`. Fail closed if a provider blocks or charges for this choice.
 
-Each post-roll action resolves once and immediately checks seven points and last survivor. Otherwise keep the seat and die, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
+Each post-roll action resolves once and immediately checks seven points and last survivor. Otherwise keep the seat and dice, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
 
 #### REQ: timber
 
-A successful city improvement in a placement expansion grants one Emergency Timber card, retaining an existing card when full. On rotation use only the seat’s public card count to decide whether to start a five-second window before the automatic roll. Only the acting player sees whether spending is legal. A count of one opens this window even with two or more wood. Choice zero keeps the card. With less than two wood, choice one consumes it for two wood. Reject rolls until the choice or timeout. Resolve the choice once, then roll without changing the seat or turn. No card means no window.
+Only a successful event check by the selected city provider can grant Emergency Timber. Keep at most one per seat. Before tile income, invoke `event(s,red,event)` once per expansion roll. The provider sets the card counts and lists only newly granted seats in `awards`, clockwise from the active seat. Fail closed on an invalid card count, duplicate, reordered, missing or spurious grant, grant to an eliminated seat or reduction in card count by the event. Improving a city can change eligibility on a future roll but grants no immediate card.
+
+On rotation use only the seat’s public card count to decide whether to start a five-second window before the automatic roll. Only the acting player sees whether spending is legal. A count of one opens this window even with two or more wood. Choice zero keeps the card. With less than two wood, choice one consumes it for two wood. Reject rolls until the choice or timeout. Resolve the choice once, then roll without changing the seat or turn. No card means no window.
 
 #### REQ: maneuver
 
 A placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
+#### REQ: dice
+
+In a placement game the host submits an audited `roll` with integer faces 1–6 in order. Standard takes `[white, red]`. Cities & Knights takes `[white, red, event]`. Reject missing, extra, scalar, noninteger and out-of-range values. Preserve the full list in `dice` and the white plus red total in `die`. Before each roll clear `awards`. Resolve the expansion event before tile income, including on seven. End turn and victory clear `dice` and `awards` to empty lists and set `die` to zero.
+
+Number the terrain in index order using these five rows.
+
+```
+    8  3 10
+   9 11  2  5
+  8  4  6 11  3
+  12  5  9  6
+    4 10  5
+```
+
+The nineteen entries in `odds` are ordered like the tiles and count matching ordered pairs out of 36. For token `n` the count is `6 − |7 − n|`. Seven has no token. No neighbouring tiles share a number and no two tokens of six or eight share an edge. Neither the host nor the extensions reroll the dice.
+
 #### REQ: production
 
-All player games produce from tiles. With neither extra selected preserve the original two balances and harvest. The fixed fixture without extras retains its harvest alone. With Farm or Iron World enabled use wood, stone (ore), brick and iron in that order. Keep the active player’s harvest. For tile index `i` use wood on even and stone on odd indices, with die value `1 + min(i,18-i) % 6`. Apply selected resource overlays at setup without changing those die values. On every matching roll, each seat with at least one adjacent settlement, city or metropolis gains one unit of the tile resource. A knight alone earns none. Then call each selected provider’s production effect once for that tile, including when no home remains.
+Player games use the two-dice token table. For tile index `i` use wood on even and stone on odd indices. Apply selected resource overlays at setup without changing the numbers. Keep the active player’s separate white die harvest. Without overlays use wood and stone balances. With Farm or Iron World enabled use wood, stone (ore), brick and iron in that order.
+
+On each matching tile count every adjacent building, including several owned by the same seat. A settlement yields one resource in both presets. A Standard city yields two resources. In Cities & Knights a city or metropolis yields one resource and the city provider grants one guild commodity. A knight alone earns nothing. Call each selected provider’s production effect once per matching tile. A farm adds one extra resource for its owner regardless of the number of homes on that tile.
+
+Fixed fixtures alone accept a single integer die. Without extras these fixtures retain only the original harvest. With overlays they use number `1 + min(i,18-i) % 6` and pay a single resource per represented owner per matching tile.
 
 #### REQ: extras
 
@@ -104,9 +160,17 @@ Validate each seat’s three nonnegative integer commodity counts and three inte
 
 **Given** two, three or four seats, **when** playing a match, **then** Lean and Starlark agree on the opening, next live seat and outcomes. Reject counts outside that range. Pass-only games draw at 48, 72 and 96 turns respectively. Test seats three and four winning, elimination while others continue, and clearing only the eliminated seat’s property. A 5–3–3 finish goes to seat one. A 5–5–3 finish draws.
 
+### AC: ports
+
+**Given** every terrain and city combination, **when** testing both endpoints of each port with either owner and levels zero through three, **then** Lean and Starlark agree on enabled cards and rates. Check every port is on one tile only and has unique endpoints. Verify that a matching port wins over a generic one and that a conquered port benefits neither its old owner nor a bare capturing knight.
+
+### AC: market
+
+**Given** two or more players after rolling, **when** comparing Lean and Starlark for exact and incorrect bank prices, multiple recipients, counters, withdrawals, cancellation, stale commands and repeated partners, **then** agree on acceptance, revision, hands, quotas and pending terms. Verify the three-offer ceiling, reset on rotation, unchanged hands on rejection and expiration after other moves. Reject inactive phases, out-of-range quantities, disabled kinds, malformed inputs, hidden provider vetoes and injected menu trades. Check all proofs with warnings as errors.
+
 ### AC: timing
 
-**Given** a fresh roll, **when** two valid commands succeed, **then** the actor and die persist, the menu updates and the host may credit ten seconds per continuing action. No duplicate roll or production occurs. Verify free index zero, rejected vetoes, immediate victory, elimination and final-turn adjudication. Compare the clock and turn transitions against Lean.
+**Given** a fresh roll, **when** two valid commands succeed, **then** the actor and dice persist, the menu updates and the host may credit ten seconds per continuing action. No duplicate roll or production occurs. Verify free index zero, rejected vetoes, immediate victory, elimination and final-turn adjudication. Compare the clock and turn transitions against Lean.
 
 ### AC: timber
 
@@ -116,9 +180,13 @@ Validate each seat’s three nonnegative integer commodity counts and three inte
 
 **Given** two recruits in a turn, **then** their IDs are distinct and positive. **When** a player moves or recruits, **then** the menu excludes every maneuver until rotation and retains available road removal. Verify rotation resets both flags and preserves the serial.
 
+### AC: dice
+
+**Given** each preset, **when** exercising all 36 white/red pairs with every event face in the expansion, **then** Lean and Starlark agree on the faces, sum, active income and matching tiles. Verify all 19 tokens and frequencies, the absence of adjoining high odds, and rejection of malformed rolls. Compare clockwise awards for three active seats and eight grant patterns. Check one event before production, the seven exception, a grant to the next seat, the five-second decision, no card on improvement, and clearing on handover and victory.
+
 ### AC: production
 
-**Given** a tile with any combination of empty corners, bare knights or homes, **when** a roll matches, **then** credit each represented home owner exactly once. A different roll pays nothing for that tile. Verify that even the placement game without extras pays from tiles on the first regular roll. Compare terrain, representative ownership patterns, and four-slot affordability decisions against Lean.
+**Given** a tile with a settlement and city owned by one player and a second city owned by a rival, **when** a roll matches in Standard, **then** credit three resources to the first and two to the rival. With a farm the first player gets one extra. In the expansion test an owner with a city, metropolis and farm receiving three resources and two commodities while the rival’s city receives one of each. A different roll pays nothing for that tile. Verify income in a player game without extras on the first regular roll. Compare 729 corner patterns across two to four seats, both presets and the fixed fixture, on matching and nonmatching rolls. Compare terrain and four-slot affordability against Lean.
 
 ### AC: extras
 

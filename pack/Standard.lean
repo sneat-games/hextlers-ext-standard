@@ -85,7 +85,6 @@ def showRoster : IO Unit := do
 
 def cost (k : String) : Nat × Nat :=
   match k with
-  | "trade" => (2,0)
   | "road" => (1,0)
   | "settle" => (2,1)
   | "city" => (1,3)
@@ -130,10 +129,21 @@ def showMap : IO Unit := do
 -- specscore:formalizes feature/local-match#req:production
 def terrainEntry (i : Nat) : List Nat := [i % 2, 1 + (min i (18-i)) % 6]
 
--- A corner contributes its seat only for a habitation. Presence, not the
--- number or level of homes, determines the tile credit for that seat.
-def tileCredit (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
-  if die = pip ∧ corners.any (fun (owner,base) => owner == seat && base > 0) then 1 else 0
+-- Resource credits only. The city provider counts the commodity income.
+def buildingCredit (mode : String) (level : Nat) : Nat :=
+  if level == 0 then 0 else if mode == "standard" && level == 2 then 2 else 1
+
+def tileCredit (mode : String) (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
+  if die != pip then 0 else
+  let credits := (corners.map fun (owner,level) =>
+    if owner == seat then buildingCredit mode level else 0).sum
+  if mode == "fixture" then min credits 1 else credits
+
+theorem anotherHome (mode : String) (pip seat level : Nat) (others : List (Nat × Nat))
+    (h : mode ≠ "fixture") :
+    tileCredit mode pip pip seat ((seat,level) :: others) =
+      buildingCredit mode level + tileCredit mode pip pip seat others := by
+  simp [tileCredit, h]
 
 -- specscore:formalizes feature/local-match#req:extras
 def affordable (bank price : List Nat) : Bool :=
@@ -149,8 +159,9 @@ def showProduction : IO Unit := do
         if home == 0 then (if i % 2 == 0 then 0 else 1 + i % n,0)
         else (1 + (i+home-1) % n,1 + i % 3)
       for die in [1,2] do
-        let credits := (List.range n).map fun i => tileCredit die 1 (i+1) corners
-        IO.println s!"{n} {mask} {die} {credits}"
+        for mode in ["fixture","standard","expansion"] do
+          let credits := (List.range n).map fun i => tileCredit mode die 1 (i+1) corners
+          IO.println s!"{n} {mask} {die} {mode} {credits}"
   let bits := fun (n : Nat) => (List.range 4).map (fun i => n / 2^i % 2)
   for bank in [:16] do
     for price in [:16] do
@@ -291,7 +302,249 @@ def showTurns : IO Unit := do
           for ended in flags do
             IO.println (outcome t scores ended)
 
+namespace Market
+-- specscore:formalizes feature/local-match#req:ports
+-- Slots 0..6 are wood, stone, brick, iron, paper, coin and cloth.
+def kinds (farm iron city : Bool) : List Nat :=
+  [0,1] ++ (if farm then [2] else []) ++ (if iron then [3] else []) ++
+  (if city then [4,5,6] else [])
+
+abbrev Port := Nat × Nat × Int
+abbrev Home := Nat × Nat × Nat
+
+def ports (farm iron : Bool) : List Port :=
+  [(6,10,0),(32,37,-1),(49,53,if farm then 2 else -1),
+   (43,47,1),(16,21,-1),(0,4,if iron then 3 else -1)]
+
+def controls (homes : List Home) (p : Nat) (coast : List Port) (kind : Int) : Bool :=
+  coast.any fun (a,b,k) => kind == k && homes.any fun (v,owner,level) =>
+    owner == p && (v == a || v == b) && 1 <= level && level <= 3
+
+def price (matching generic : Bool) : Nat :=
+  if matching then 2 else if generic then 3 else 4
+
+def rates (active : Nat) (enabled : List Nat) (homes : List Home) (coast : List Port) :=
+  let hasPort := controls homes active coast
+  (List.range 7).map fun i =>
+    if enabled.contains i then price (hasPort i) (hasPort (-1)) else 0
+
+theorem priority (generic : Bool) : price true generic = 2 := rfl
+theorem fewerCards (matching generic : Bool) : 1 < price matching generic := by
+  cases matching <;> cases generic <;> decide
+
+-- specscore:formalizes feature/local-match#req:market
+abbrev Basket := List Nat
+abbrev Terms := Basket × Basket
+
+def basket (enabled : List Nat) (b : Basket) : Bool :=
+  b.length == 7 && b.any (· > 0) &&
+  b.zipIdx.all fun (n,i) => n <= 99 && (n == 0 || enabled.contains i)
+
+def pairs (enabled : List Nat) (t : Terms) : Bool :=
+  basket enabled t.1 && basket enabled t.2 &&
+  (t.1.zip t.2).all fun (g,r) => g == 0 || r == 0
+
+def bankLot (prices : List Nat) (t : Terms) : Bool :=
+  let pay := t.1.zipIdx.filter (·.1 != 0)
+  match pay with
+  | [(qty,i)] => prices[i]? == some qty && t.2.sum == 1
+  | _ => false
+
+def balance (held paid received : Nat) := held - paid + received
+
+def adjust (hand give take : Basket) : Basket :=
+  (hand.zip (give.zip take)).map fun (h,g,r) => balance h g r
+
+theorem conservation (a b g r : Nat) (h : g ≤ a) (k : r ≤ b) :
+    balance a g r + balance b r g = a + b := by unfold balance; omega
+
+structure Offer where
+  terms : Terms
+  peers : List Nat
+  -- A missing entry is pending. A recorded none is a pass or withdrawal.
+  replies : List (Nat × Option Terms) := []
+
+structure State where
+  rev : Nat
+  active : Nat
+  trading : Bool
+  living : List Nat
+  enabled : List Nat
+  prices : List Nat
+  hands : List Basket
+  used : List Nat := []
+  sent : Nat := 0
+  offer : Option Offer := none
+
+inductive Command where
+  | bank (t : Terms)
+  | send (t : Terms) (seats : List Nat)
+  | reply (p : Nat) (t : Terms)
+  | pass (p : Nat)
+  | accept (p : Nat)
+  | cancel
+
+def eligible (s : State) (p : Nat) : Bool :=
+  p != 0 && p != s.active && s.living.contains p && !s.used.contains p
+
+def commit (s : State) (p : Nat) (t : Terms) : State :=
+  let after := s.hands.zipIdx.map fun (cards,i) =>
+    if i == s.active then adjust cards t.1 t.2
+    else if p != 0 && i == p then adjust cards t.2 t.1
+    else cards
+  {s with hands := after, used := if p == 0 then s.used else s.used ++ [p], offer := none}
+
+def valid (s : State) (c : Command) : Option State := do
+  let mine ← s.hands[s.active]?
+  match s.offer, c with
+  | none, .bank t =>
+    guard (pairs s.enabled t && affordable mine t.1 && bankLot s.prices t)
+    return commit s 0 t
+  | none, .send t ps =>
+    guard (s.sent < 3 && !ps.isEmpty && ps.eraseDups == ps && ps.all (eligible s))
+    guard (pairs s.enabled t && affordable mine t.1)
+    return {s with sent := s.sent + 1, offer := some {terms := t, peers := ps}}
+  | some _, .cancel => return {s with offer := none}
+  | some o, .reply p t =>
+    guard (eligible s p && o.peers.contains p && (o.replies.lookup p).isNone)
+    let theirs ← s.hands[p]?
+    guard (pairs s.enabled t && affordable theirs t.2)
+    return {s with offer := some {o with replies := (p,some t) :: o.replies}}
+  | some o, .pass p =>
+    guard (eligible s p && o.peers.contains p && o.replies.lookup p != some none)
+    let rest := o.replies.filter (·.1 != p)
+    return {s with offer := some {o with replies := (p,none) :: rest}}
+  | some o, .accept p =>
+    guard (eligible s p && o.peers.contains p)
+    let t ← (o.replies.lookup p).join
+    let theirs ← s.hands[p]?
+    guard (affordable mine t.1 && affordable theirs t.2)
+    return commit s p t
+  | _, _ => none
+
+-- Input s is a projection of a reachable table with the current port prices.
+-- The host selects the actor and supplies the phase and provider consent.
+def submit (s : State) (rev : Nat) (c : Command) : Option State :=
+  if s.trading && s.active != 0 && s.living.contains s.active && s.rev == rev then
+    (valid s c).map fun out => {out with rev := s.rev + 1}
+  else none
+
+def ordinary (s : State) (rotate : Bool) : State :=
+  {s with rev := s.rev + 1, offer := none, sent := if rotate then 0 else s.sent,
+          used := if rotate then [] else s.used}
+
+theorem stale (s : State) (rev : Nat) (c : Command) (h : s.rev ≠ rev) :
+    submit s rev c = none := by simp [submit, h]
+
+theorem once (s out : State) (rev : Nat) (c : Command) (h : submit s rev c = some out) :
+    submit out rev c = none := by
+  apply stale
+  unfold submit at h
+  split at h
+  · rename_i ok
+    simp at ok
+    cases e : valid s c <;> simp [e] at h
+    subst out
+    simp [ok.2]
+  · contradiction
+
+theorem noOffer (s : State) (rev p : Nat) (h : s.offer = none) :
+    submit s rev (.accept p) = none := by
+  cases e : s.hands[s.active]? <;> simp [submit, valid, h, e]
+
+theorem noAssent (s : State) (o : Offer) (p : Nat) (openOffer : s.offer = some o)
+    (h : (o.replies.lookup p).join = none) : valid s (.accept p) = none := by
+  cases e : s.hands[s.active]? <;> simp [valid, openOffer, e, h, guard]
+
+theorem usedPartner (s : State) (p : Nat) (h : p ∈ s.used) :
+    eligible s p = false := by simp [eligible, h]
+
+theorem offerCeiling (s : State) (t : Terms) (ps : List Nat) (h : 3 ≤ s.sent) :
+    valid s (.send t ps) = none := by
+  unfold valid
+  cases s.hands[s.active]? <;> cases s.offer <;>
+    simp [Nat.not_lt.mpr h, guard]
+
+theorem expiry (s : State) (rotate : Bool) :
+    (ordinary s rotate).offer = none := rfl
+
+end Market
+
+-- specscore:formalizes feature/local-match#req:dice
+namespace Dice
+def labels : List Nat := [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
+
+def faces := [1,2,3,4,5,6]
+def ways (total : Nat) : Nat :=
+  (faces.flatMap fun w => faces.filter (fun r => w + r == total)).length
+
+theorem odds :
+    (List.range 11).map (fun i => ways (2+i)) = [1,2,3,4,5,6,5,4,3,2,1] := by decide
+
+theorem noSeven : 7 ∉ labels := by decide
+
+def legal (cities : Bool) (dice : List Nat) : Bool :=
+  dice.length == (if cities then 3 else 2) && dice.all (fun n => faces.contains n)
+
+-- Retain the white face for active harvest. The red face combines with
+-- white for production and reaches the event provider unchanged.
+def result (cities : Bool) (dice : List Nat) : Option (List Nat) :=
+  if legal cities dice then
+    match dice with
+    | [w,r] => some [w,w+r]
+    | [w,r,e] => some [w,w+r,r,e]
+    | _ => none
+  else none
+
+theorem eventDoesNotChangeTotal (w r e : Nat) (hw : w ∈ faces)
+    (hr : r ∈ faces) (he : e ∈ faces) :
+    result true [w,r,e] = some [w,w+r,r,e] ∧ result false [w,r] = some [w,w+r] := by
+  simp [result, legal, hw, hr, he]
+
+-- specscore:formalizes feature/local-match#req:timber
+-- The city provider decides who qualifies. Standard checks that the
+-- report names exactly the new cards in clockwise order.
+def grants (p : Nat) (scores old cards : List Nat) : Option (List Nat) := do
+  let n := scores.length - 1
+  guard (cards.length == n+1 && cards.head? == some 0 && cards.all (· ≤ 1))
+  let order := (List.range n).map (fun i => (p-1+i) % n + 1)
+  let changed := order.filter fun i => old[i]? != cards[i]?
+  guard (changed.all fun i => scores[i]?.getD 0 > 0 && cards[i]? == some 1)
+  return changed
+
+theorem oneSlot (p : Nat) (scores old cards seats : List Nat)
+    (h : grants p scores old cards = some seats) : cards.all (· ≤ 1) = true := by
+  cases e : cards.all (· ≤ 1) with
+  | false =>
+    simp [grants, guard, e] at h
+    contradiction
+  | true => rfl
+
+def showRolls : IO Unit := do
+  IO.println labels
+  IO.println (labels.map ways)
+  for cities in [false,true] do
+    for white in faces do
+      for red in faces do
+        for event in (if cities then faces else [0]) do
+          let dice := [white,red] ++ (if cities then [event] else [])
+          let resolved := (result cities dice).getD []
+          let total := resolved[1]!
+          let paid := labels.zipIdx.filterMap (fun (t,i) => if t == total then some i else none)
+          let (wood,stone) := harvest 0 0 2 resolved[0]!
+          let income := fun (kind : Nat) =>
+            (paid.filter (fun i => i%2 == kind && tiles[i]!.contains 6)).length
+          IO.println s!"{dice} {resolved} {[wood+income 0,stone+income 1]} {paid}"
+  for p in [1,2,3] do
+    for mask in [:8] do
+      let cards := 0 :: (List.range 3).map fun i => mask / 2^i % 2
+      IO.println ((grants p [0,1,1,1] [0,0,0,0] cards).getD [])
+
+end Dice
+
 def main (args : List String) : IO Unit := do
+  if args == ["dice"] then
+    return ← Dice.showRolls
   if args == ["turns"] then
     return ← showTurns
   if args == ["city"] then
