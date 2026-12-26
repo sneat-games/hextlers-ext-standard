@@ -328,12 +328,22 @@ def roll(s,arg,city):
         award_cards(s,city,red,arg[2])
     return white
 
+# specscore:implements feature/local-match#req:production
 def produce(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
         if pip == s["die"]:
-            owners = {s["sites"][v][0]: True for v in s["tiles"][i] if s["sites"][v][1] > 0}
-            for seat in owners:
-                s["bank"][seat][resource] += 1
+            if "opening" in s:
+                for v in s["tiles"][i]:
+                    seat, level, _ = s["sites"][v]
+                    if level:
+                        s["bank"][seat][resource] += 2 if s["mode"] == "standard" and level == 2 else 1
+            else:
+                # Preserve the fixed fixture's one payment per owner.
+                owners = {s["sites"][v][0]: True for v in s["tiles"][i] if s["sites"][v][1] > 0}
+                for seat in owners:
+                    s["bank"][seat][resource] += 1
+            # Farm runs once per matching tile. The city provider counts its
+            # own eligible buildings when paying the guild commodity.
             for ext in extras:
                 ext["produce"](s,i)
             if city != None:

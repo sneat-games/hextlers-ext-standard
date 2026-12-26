@@ -32,7 +32,9 @@ Roll two dice in Standard. The white and red sum selects every matching tile. A 
 
 In Cities & Knights roll a third die for events. The city provider reads the red and event faces first, even on seven. It reports newly awarded cards clockwise from the active seat. City improvements no longer grant a card. See the [dice contract](spec/features/local-match/README.md#req-dice) for face order and tile odds.
 
-In all player games a roll pays **every** player with a settlement, city or metropolis on a matching tile. Multiple homes on the same tile give one payment. A lone knight gives none. [Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own terrain, prices, eligibility checks and effects. The fixed fixture without extras retains only the original harvest.
+Each matching tile pays **every adjacent building**. A settlement gives one resource. A city gives two resources in Standard. In Cities & Knights a city or metropolis gives one resource and one guild commodity. A lone knight gives none. A farm adds one resource to its owner’s total once per producing tile. For example, a settlement and a city beside the same forest earn three wood in Standard, or four with a farm.
+
+[Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own terrain, prices, eligibility checks and effects. Fixed fixtures retain their previous harvest and one credit per owner when using a terrain overlay.
 
 Standard pack revision 7 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Without either extension wood and stone are the only resources.
 

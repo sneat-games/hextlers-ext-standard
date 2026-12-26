@@ -124,7 +124,11 @@ The nineteen entries in `odds` are ordered like the tiles and count matching ord
 
 #### REQ: production
 
-All player games produce from tiles. With neither extra selected preserve the original two balances and harvest. The fixed fixture without extras retains its harvest alone. With Farm or Iron World enabled use wood, stone (ore), brick and iron in that order. Keep the active player’s harvest. For tile index `i` use wood on even and stone on odd indices. Player games use the two-dice token table. Fixed fixtures alone accept a single integer die, with number `1 + min(i,18-i) % 6` when a terrain overlay is installed. Apply selected resource overlays at setup without changing the numbers. On every matching roll, each seat with at least one adjacent settlement, city or metropolis gains one unit of the tile resource. A knight alone earns none. Then call each selected provider’s production effect once for that tile, including when no home remains.
+Player games use the two-dice token table. For tile index `i` use wood on even and stone on odd indices. Apply selected resource overlays at setup without changing the numbers. Keep the active player’s separate white die harvest. Without overlays use wood and stone balances. With Farm or Iron World enabled use wood, stone (ore), brick and iron in that order.
+
+On each matching tile count every adjacent building, including several owned by the same seat. A settlement yields one resource in both presets. A Standard city yields two resources. In Cities & Knights a city or metropolis yields one resource and the city provider grants one guild commodity. A knight alone earns nothing. Call each selected provider’s production effect once per matching tile. A farm adds one extra resource for its owner regardless of the number of homes on that tile.
+
+Fixed fixtures alone accept a single integer die. Without extras these fixtures retain only the original harvest. With overlays they use number `1 + min(i,18-i) % 6` and pay a single resource per represented owner per matching tile.
 
 #### REQ: extras
 
@@ -182,7 +186,7 @@ Validate each seat’s three nonnegative integer commodity counts and three inte
 
 ### AC: production
 
-**Given** a tile with any combination of empty corners, bare knights or homes, **when** a roll matches, **then** credit each represented home owner exactly once. A different roll pays nothing for that tile. Verify that even the placement game without extras pays from tiles on the first regular roll. Compare terrain, representative ownership patterns, and four-slot affordability decisions against Lean.
+**Given** a tile with a settlement and city owned by one player and a second city owned by a rival, **when** a roll matches in Standard, **then** credit three resources to the first and two to the rival. With a farm the first player gets one extra. In the expansion test an owner with a city, metropolis and farm receiving three resources and two commodities while the rival’s city receives one of each. A different roll pays nothing for that tile. Verify income in a player game without extras on the first regular roll. Compare 729 corner patterns across two to four seats, both presets and the fixed fixture, on matching and nonmatching rolls. Compare terrain and four-slot affordability against Lean.
 
 ### AC: extras
 

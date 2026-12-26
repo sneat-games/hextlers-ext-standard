@@ -284,9 +284,49 @@ build()
 
 // specscore:verifies feature/local-match#ac:production
 func TestProduction(t *testing.T) {
-	const fixture = `
+	const fixture = mockCity + `
 def bits(n):
     return [(n // f) % 2 for f in (1,2,4,8)]
+
+def yes(*args):
+    return True
+def noop(*args):
+    pass
+def overlay(s):
+    s["farms"] = [0]*19
+    return {}
+def farm_bonus(s,i):
+    seat = s["farms"][i]
+    if seat:
+        s["bank"][seat][s["terrain"][i][0]] += 1
+def no_offers(s):
+    return []
+def guilds(s,i):
+    for v in s["tiles"][i]:
+        seat,level,_ = s["sites"][v]
+        if level >= 2:
+            s["goods"][seat][s["guilds"][i]] += 1
+def shared(mode):
+    farm = {"id":"farm","setup":overlay,"produce":farm_bonus,"permit":yes,
+            "offers":no_offers,"apply":noop}
+    city = provider()
+    city["produce"] = guilds
+    s = play(None,"start",[mode,"off",2,"place"],yes,None,None,[farm],city)
+    s["opening"],s["score"] = 0,[0,3 if mode == "standard" else 5,2]
+    # Tile 5 is the only two. Seat one has two homes plus one farm on it.
+    corners = s["tiles"][5]
+    s["farms"][5] = 1
+    s["sites"][corners[0]] = [1,2,[]]
+    s["sites"][corners[2]] = [1,1 if mode == "standard" else 3,[]]
+    s["sites"][corners[4]] = [2,2,[]]
+    if mode == "standard":
+        play(s,"roll",[1,1],yes,None,None,[farm],city)
+        if s["bank"] != [[],[3,6,0,0],[1,3,0,0]]:
+            fail("wrong city, settlement or farm income")
+    else:
+        play(s,"roll",[1,1,6],yes,None,None,[farm],city)
+        if s["bank"] != [[],[3,5,0,0],[1,2,0,0]] or s["goods"] != [[],[2,0,0],[1,0,0]]:
+            fail("wrong per-building resources, farm bonus or commodity income")
 
 def run():
     s = start("standard","off")
@@ -306,18 +346,25 @@ def run():
                 else:
                     s["sites"].append([0,0,[]])
             for die in [1,2]:
-                s["bank"] = [[]]+[[0]*4 for _ in range(n)]
-                s["die"] = die
-                produce(s,[])
-                out.append("%d %d %d %s" % (n,mask,die,[bank[2] for bank in s["bank"][1:]]))
+                for mode in ["fixture","standard","expansion"]:
+                    s["bank"] = [[]]+[[0]*4 for _ in range(n)]
+                    s["die"] = die
+                    if mode != "fixture":
+                        s["opening"],s["mode"] = 0,mode
+                    produce(s,[])
+                    out.append("%d %d %d %s %s" % (n,mask,die,mode,[bank[2] for bank in s["bank"][1:]]))
+                    if mode != "fixture":
+                        s.pop("opening")
     for bank in range(16):
         for price in range(16):
             verdict = "true" if affordable(bits(bank),bits(price)) else "false"
             out.append("%d %d %s" % (bank,price,verdict))
     return out
+shared("standard")
+shared("expansion")
 rows = run()
 `
-	compareFixture(t, "production", fixture, 1+3*2*729+16*16)
+	compareFixture(t, "production", fixture, 1+3*2*3*729+16*16)
 }
 
 func compareFixture(t *testing.T, mode, fixture string, count int) {
@@ -654,9 +701,10 @@ def check_opening(mode,n,extras,last):
         for j,tile in enumerate(s["tiles"]):
             resource,pip = s["terrain"][j]
             if pip == die:
-                for p in range(1,n+1):
-                    if any([s["sites"][v][0] == p for v in tile]):
-                        expected[p][resource] += 1
+                for v in tile:
+                    owner,level,_ = s["sites"][v]
+                    if level:
+                        expected[owner][resource] += 1
         faces = [white,die-white] + ([6] if mode == "expansion" else [])
         play(s,"roll",faces,yes,None,None,extras,city)
         if s["bank"] != expected:

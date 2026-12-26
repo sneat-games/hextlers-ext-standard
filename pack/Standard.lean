@@ -129,10 +129,21 @@ def showMap : IO Unit := do
 -- specscore:formalizes feature/local-match#req:production
 def terrainEntry (i : Nat) : List Nat := [i % 2, 1 + (min i (18-i)) % 6]
 
--- A corner contributes its seat only for a habitation. Presence, not the
--- number or level of homes, determines the tile credit for that seat.
-def tileCredit (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
-  if die = pip ∧ corners.any (fun (owner,base) => owner == seat && base > 0) then 1 else 0
+-- Resource credits only. The city provider counts the commodity income.
+def buildingCredit (mode : String) (level : Nat) : Nat :=
+  if level == 0 then 0 else if mode == "standard" && level == 2 then 2 else 1
+
+def tileCredit (mode : String) (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
+  if die != pip then 0 else
+  let credits := (corners.map fun (owner,level) =>
+    if owner == seat then buildingCredit mode level else 0).sum
+  if mode == "fixture" then min credits 1 else credits
+
+theorem anotherHome (mode : String) (pip seat level : Nat) (others : List (Nat × Nat))
+    (h : mode ≠ "fixture") :
+    tileCredit mode pip pip seat ((seat,level) :: others) =
+      buildingCredit mode level + tileCredit mode pip pip seat others := by
+  simp [tileCredit, h]
 
 -- specscore:formalizes feature/local-match#req:extras
 def affordable (bank price : List Nat) : Bool :=
@@ -148,8 +159,9 @@ def showProduction : IO Unit := do
         if home == 0 then (if i % 2 == 0 then 0 else 1 + i % n,0)
         else (1 + (i+home-1) % n,1 + i % 3)
       for die in [1,2] do
-        let credits := (List.range n).map fun i => tileCredit die 1 (i+1) corners
-        IO.println s!"{n} {mask} {die} {credits}"
+        for mode in ["fixture","standard","expansion"] do
+          let credits := (List.range n).map fun i => tileCredit mode die 1 (i+1) corners
+          IO.println s!"{n} {mask} {die} {mode} {credits}"
   let bits := fun (n : Nat) => (List.range 4).map (fun i => n / 2^i % 2)
   for bank in [:16] do
     for price in [:16] do
