@@ -1,10 +1,10 @@
 {
-  "id":"standard", "revision":2, "provides":["match.local@1"],
+  "id":"standard", "revision":3, "provides":["match.local@2"],
   "requires":["structures.cities@1","structures.settlements@1","military.knight-levels@1"],
   "rule":"local-match#req:turn",
   "action":{"name":"standard",
-    "inputs":[["standard","expansion"],["off","on"],["wait","trade","road","settle","city","metropolis","recruit","promote","move","attack","remove","capture","defeat"],["clear","blocked"],["funded","short"]],
+    "inputs":[["standard","expansion"],["off","on"],["off","on"],["wait","trade","road","settle","city","metropolis","recruit","promote","move","attack","remove","capture","defeat","farm"],["clear","blocked"],["funded","short"]],
     "accept":"allowed","reject":["disabled","blocked","short"],
     "event":"turn.played","metric":"standard.actions"},
-  "proofs":["success","rejection","once"],"successes":38
+  "proofs":["success","rejection","once"],"successes":80
 }
