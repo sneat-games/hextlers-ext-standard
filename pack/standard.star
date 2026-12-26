@@ -196,13 +196,46 @@ def configure(s, extras, ids):
     check_resources(s)
 
 def check_resources(s):
-    if len(s["bank"]) != len(s["score"]):
+    if len(s["bank"]) != len(s["score"]) or s["bank"][0] != []:
         fail("invalid seats")
+    width = 4 if s.get("farm",False) or s.get("iron",False) else 2
     for vector in s["cost"].values() + s["bank"][1:]:
-        if len(vector) != 4 or any([type(n) != "int" or n < 0 for n in vector]):
+        if type(vector) != "list" or len(vector) != width or any([type(n) != "int" or n < 0 for n in vector]):
             fail("invalid resource vector")
 
-def produce(s, extras):
+# specscore:implements feature/local-match#req:city-economy
+def uses_city(mode, placed):
+    return mode == "expansion" and placed
+
+def city_provider(s, city):
+    if not uses_city(s["mode"],"opening" in s):
+        return None
+    hooks = ["setup","produce","offers","permit","apply"]
+    if type(city) != "dict" or any([type(city.get(h)) != "function" for h in hooks]):
+        fail("missing city provider")
+    return city
+
+def check_city(s):
+    for key in ["goods","levels"]:
+        rows = s.get(key)
+        if type(rows) != "list" or len(rows) != len(s["score"]) or rows[0] != []:
+            fail("invalid city seats")
+        for row in rows[1:]:
+            if type(row) != "list" or len(row) != 3:
+                fail("invalid city vector")
+            for n in row:
+                if type(n) != "int" or n < 0 or (key == "levels" and n > 5):
+                    fail("invalid city balance")
+    guilds = s.get("guilds")
+    if type(guilds) != "list" or len(guilds) != len(s["tiles"]) or any([type(n) != "int" or n not in (0,1,2) for n in guilds]):
+        fail("invalid guilds")
+
+def improvement(m):
+    return (type(m) == "list" and len(m) == 3 and m[0] == "improve" and
+            type(m[1]) == "int" and m[1] in (0,1,2) and
+            type(m[2]) == "int" and m[2] >= 1 and m[2] <= 5)
+
+def produce(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
         if pip == s["die"]:
             owners = {s["sites"][v][0]: True for v in s["tiles"][i] if s["sites"][v][1] > 0}
@@ -210,21 +243,39 @@ def produce(s, extras):
                 s["bank"][seat][resource] += 1
             for ext in extras:
                 ext["produce"](s,i)
+            if city != None:
+                city["produce"](s,i)
 
 def affordable(bank, price):
     return len(bank) == len(price) and all([n <= bank[i] for i,n in enumerate(price)])
 
-def menu(s, ask, campaign, extras):
+def menu(s, ask, campaign, extras, city=None):
     bank = s["bank"][s["p"]]
     options = candidates(s,ask,campaign)
     for ext in extras:
         options.extend(ext["offers"](s))
+    if any([m[0] == "improve" for m in options]):
+        fail("improvement outside city offers")
+    if city != None:
+        tracks = {}
+        for m in city["offers"](s):
+            if not improvement(m) or m[1] in tracks:
+                fail("invalid city offer")
+            tracks[m[1]] = True
+            options.append(m)
     moves = []
     farm = "on" if s.get("farm",False) else "off"
     for m in options:
-        permits = [ext["permit"](s,m) for ext in extras]
+        # A permit may veto its candidate, never rewrite its action or source.
+        permits = [ext["permit"](s,m[:]) for ext in extras]
+        if city != None:
+            permits.append(city["permit"](s,m[:]))
         if any([type(p) != "bool" for p in permits]):
             fail("invalid permit")
+        if m[0] == "improve":
+            if all(permits):
+                moves.append(m)
+            continue
         price = s["cost"][m[0]]
         funded = "funded" if affordable(bank,price) else "short"
         clear = "clear" if all(permits) else "blocked"
@@ -232,7 +283,7 @@ def menu(s, ask, campaign, extras):
             moves.append(m)
     return moves
 
-def apply_move(s, m, resolve, extras):
+def apply_ordinary(s, m, resolve, extras):
     k, p, sites = m[0], s["p"], s["sites"]
     bank = s["bank"][p]
     for i,n in enumerate(s["cost"][k]):
@@ -257,9 +308,15 @@ def apply_move(s, m, resolve, extras):
             ext["apply"](s,m)
     elif k != "wait":
         resolve(s,m)
+
+def apply_move(s, m, resolve, extras, city=None):
+    if m[0] == "improve":
+        city["apply"](s,m)
+    else:
+        apply_ordinary(s,m,resolve,extras)
     before = s["score"]
     s["score"] = [0]*len(before)
-    for owner,base,_ in sites:
+    for owner,base,_ in s["sites"]:
         s["score"][owner] += base
     for seat in eliminated(before,s["score"]):
         eliminate(s,seat)
@@ -267,11 +324,11 @@ def apply_move(s, m, resolve, extras):
     s["menu"] = []
     s["die"] = 0
     if not s["won"]:
-        s["p"] = next_seat(s["score"],p)
+        s["p"] = next_seat(s["score"],s["p"])
         s["turn"] += 1
 
 # Backend contract: pass only a private mutable copy, commit only on success.
-def play(s, op, arg, ask, campaign, resolve, extras=[]):
+def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     ids = [ext["id"] for ext in extras]
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
@@ -283,9 +340,15 @@ def play(s, op, arg, ask, campaign, resolve, extras=[]):
             begin_placement(s)
         if extras:
             configure(s,extras,ids)
+        city = city_provider(s,city)
+        if city != None:
+            city["setup"](s)
+            check_city(s)
+            check_resources(s)
         if len(arg) == 4:
             s["menu"] = placement_menu(s)
         return s
+    city = city_provider(s,city)
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
     if s["won"] or type(arg) != "int":
@@ -308,19 +371,19 @@ def play(s, op, arg, ask, campaign, resolve, extras=[]):
         for i,n in enumerate(harvest(ranks,arg)):
             s["bank"][p][i] += n
         if "terrain" in s:
-            produce(s,extras)
-        if extras:
-            check_resources(s)
-        s["menu"] = menu(s,ask,campaign,extras)
+            produce(s,extras,city)
+        s["menu"] = menu(s,ask,campaign,extras,city)
     elif op == "step" and s["die"]:
-        moves = menu(s,ask,campaign,extras)
+        moves = menu(s,ask,campaign,extras,city)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
             fail("stale or invalid choice")
-        apply_move(s,moves[arg],resolve,extras)
-        if extras:
-            check_resources(s)
+        apply_move(s,moves[arg],resolve,extras,city)
     else:
         fail("wrong phase")
+    if extras or city != None:
+        check_resources(s)
+    if city != None:
+        check_city(s)
     return s
 
 def magnitude(n):

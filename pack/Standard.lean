@@ -182,21 +182,51 @@ def showPlacement : IO Unit := do
     let order := siteOrder resources
     for n in [2,3,4] do
       for mode in ["standard","expansion"] do
-        let seats := (List.range n).map (· + 1)
-        let mut homes : List Nat := []
-        let mut used : List (Nat × Nat) := []
-        for (seat,i) in (seats ++ seats.reverse).zipIdx do
-          let kind := if i ≥ n ∧ mode = "expansion" then "city" else "settle"
-          let options := order.filter (spaced homes)
-          IO.println s!"{2*i+1} {seat} {kind} {options}"
-          let v := options.head!
-          homes := v :: homes
-          let roads := incident v used
-          let pairs := roads.map fun (a,b) => [a,b]
-          IO.println s!"{2*i+2} {seat} road {pairs}"
-          used := roads.head! :: used
+        for last in [false,true] do
+          let seats := (List.range n).map (· + 1)
+          let mut homes : List Nat := []
+          let mut used : List (Nat × Nat) := []
+          for (seat,i) in (seats ++ seats.reverse).zipIdx do
+            let kind := if i ≥ n ∧ mode = "expansion" then "city" else "settle"
+            let options := order.filter (spaced homes)
+            IO.println s!"{2*i+1} {seat} {kind} {options}"
+            let v := if last then options.getLast! else options.head!
+            homes := v :: homes
+            let roads := incident v used
+            let pairs := roads.map fun (a,b) => [a,b]
+            IO.println s!"{2*i+2} {seat} road {pairs}"
+            used := (if last then roads.getLast! else roads.head!) :: used
+
+-- specscore:formalizes feature/local-match#req:city-economy
+def usesCity (mode : String) (placed : Bool) : Bool :=
+  mode == "expansion" && placed
+
+def improvement (kind : String) (track level : Nat) : Bool :=
+  kind == "improve" && track < 3 && level > 0 && level ≤ 5
+
+-- Eligibility and prices are computed by the selected development provider.
+-- Only its well-formed offers with unanimous permission spend a turn.
+def admitted (cityOffer cityPermit farmPermit ironPermit : Bool) : Bool :=
+  cityOffer && cityPermit && farmPermit && ironPermit
+
+def showCity : IO Unit := do
+  let flags := [false,true]
+  for mode in ["standard","expansion"] do
+    for placed in flags do
+      IO.println (usesCity mode placed)
+  for kind in ["improve","metropolis"] do
+    for track in [:4] do
+      for level in [:7] do
+        IO.println (improvement kind track level)
+  for offer in flags do
+    for city in flags do
+      for farm in flags do
+        for iron in flags do
+          IO.println (admitted offer city farm iron)
 
 def main (args : List String) : IO Unit := do
+  if args == ["city"] then
+    return ← showCity
   if args == ["placement"] then
     return ← showPlacement
   if args == ["roster"] then

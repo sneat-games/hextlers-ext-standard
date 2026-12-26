@@ -290,8 +290,7 @@ def bits(n):
 
 def run():
     s = start("standard","off")
-    configure(s,[],[])
-    out = [str(s["terrain"])]
+    out = [str(base_terrain())]
     # Isolate one tile, including knight-only corners for both seats.
     s["terrain"] = [[2,1]]
     s["tiles"] = [list(range(6))]
@@ -549,18 +548,46 @@ removal()
 	compareFixture(t, "roster", fixture, 6+15+63+255)
 }
 
+// A test provider with deliberately different rewards from the actual pack.
+// The host verifies the independently pinned city implementation.
+const mockCity = `
+def init_city(s):
+    if "goods" in s:
+        fail("duplicate city setup")
+    s["goods"] = [[]]+[[0,0,0] for _ in s["score"][1:]]
+    s["levels"] = [[]]+[[0,0,0] for _ in s["score"][1:]]
+    s["guilds"] = [0]*19
+    s["paid"] = []
+def city_income(s,i):
+    s["paid"].append(i)
+    s["goods"][s["p"]][0] += 1
+def city_offers(s):
+    return [["improve",j,1] for j in range(3)]
+def city_permit(s,m):
+    return m[0] != "metropolis" and m != ["improve",2,1]
+def city_apply(s,m):
+    p,j = s["p"],m[1]
+    s["goods"][p][j] -= m[2]
+    s["levels"][p][j] += 1
+    s["bank"][p][0] += 9
+def provider():
+    return {"setup":init_city,"produce":city_income,"offers":city_offers,
+            "permit":city_permit,"apply":city_apply}
+`
+
 // specscore:verifies feature/local-match#ac:placement
 // specscore:verifies feature/local-match#ac:spacing
 func TestPlacement(t *testing.T) {
-	const fixture = `
+	const fixture = mockCity + `
 def yes(*args):
     return True
 def setup(s):
     # A deliberately unaffordable upgrade must not affect starting pieces.
     s["cost"]["city"][3] = 100
     return {3:3,7:2}
-def check_opening(mode,n,extras):
-    s = play(None,"start",[mode,"off",n,"place"],yes,None,None,extras)
+def check_opening(mode,n,extras,last):
+    city = provider()
+    s = play(None,"start",[mode,"off",n,"place"],yes,None,None,extras,city)
     if s["roads"] or any(s["score"]) or s["stock"] != [0]+[12]*n:
         fail("occupied island")
     out = []
@@ -569,8 +596,10 @@ def check_opening(mode,n,extras):
         p,choices = s["p"],s["menu"]
         if s["opening"] != i or s["die"] or s["won"] or s["turn"] != 1:
             fail("wrong placement state")
+        index = len(choices)-1 if last else 0
+        selected = choices[index]
         if i == 1:
-            first = choices[0][1]
+            first = selected[1]
         kind = choices[0][0]
         if any([m[0] != kind for m in choices]):
             fail("unexpected action")
@@ -584,10 +613,15 @@ def check_opening(mode,n,extras):
                 fail("unfinished road")
             if i > 2*n:
                 for j,tile in enumerate(s["tiles"]):
-                    if options[0] in tile:
+                    if options[index] in tile:
                         expected[p][s["terrain"][j][0]] += 1
         out.append("%d %d %s %s" % (i,p,kind,options))
-        play(s,"step",0,yes,None,None,extras)
+        play(s,"step",index,yes,None,None,extras,city)
+        if kind == "road":
+            if s["roads"][-1] != selected[1:]+[p]:
+                fail("wrong chosen road")
+        elif s["sites"][selected[1]][:2] != [p,2 if kind == "city" else 1]:
+            fail("wrong chosen site")
         if s["bank"] != expected:
             fail("wrong grant or unexpected payment")
     if s["opening"] or s["p"] != 1 or s["menu"] or s["turn"] != 1 or s["openingSite"] != -1:
@@ -599,6 +633,11 @@ def check_opening(mode,n,extras):
             fail("wrong road owner")
         if sorted([base for owner,base,_ in s["sites"] if owner == p]) != [1,2 if mode=="expansion" else 1]:
             fail("wrong starting homes")
+    if mode == "expansion":
+        if s["paid"] or any([any(row) for row in s["goods"]]):
+            fail("city income during opening")
+    elif "goods" in s:
+        fail("city setup in Standard")
     if not extras:
         # Roll a pip touching seat one's first home and verify the tile credit.
         die = [s["terrain"][j][1] for j,tile in enumerate(s["tiles"]) if first in tile][0]
@@ -610,7 +649,7 @@ def check_opening(mode,n,extras):
                 for p in range(1,n+1):
                     if any([s["sites"][v][0] == p for v in tile]):
                         expected[p][resource] += 1
-        play(s,"roll",die,yes,None,None)
+        play(s,"roll",die,yes,None,None,extras,city)
         if s["bank"] != expected:
             fail("ordinary tiles did not produce")
     return out
@@ -619,7 +658,8 @@ def run():
     for extras in [[],[{"id":"iron-world","setup":setup}]]:
         for n in [2,3,4]:
             for mode in ["standard","expansion"]:
-                out.extend(check_opening(mode,n,extras))
+                for last in [False,True]:
+                    out.extend(check_opening(mode,n,extras,last))
     s = start("standard","off")
     if ["settle",17] in candidates(s,yes,None):
         fail("settlement next to home")
@@ -632,5 +672,152 @@ def run():
     return out
 rows = run()
 `
-	compareFixture(t, "placement", fixture, 2*2*4*(2+3+4))
+	compareFixture(t, "placement", fixture, 2*2*2*4*(2+3+4))
+}
+
+// specscore:verifies feature/local-match#ac:city-economy
+func TestCity(t *testing.T) {
+	const fixture = mockCity + `
+def yes(*args):
+    return True
+def noop(*args):
+    pass
+def overlay(s):
+    return {}
+def none(s):
+    return []
+def extra(id,permit):
+    return {"id":id,"setup":overlay,"produce":noop,"offers":none,"permit":permit,"apply":noop}
+def allow_farm(s,m):
+    return m != ["improve",1,1]
+def allow_iron(s,m):
+    return m != ["improve",0,1] or s["ironOK"]
+def allow_city(s,m):
+    return m != ["improve",0,1] or s["cityOK"]
+def allow_resource(s,m):
+    return m != ["improve",0,1] or s["farmOK"]
+def text(b):
+    return "true" if b else "false"
+def gates():
+    rows = []
+    for mode in ["standard","expansion"]:
+        for placed in [False,True]:
+            rows.append(text(uses_city(mode,placed)))
+    for kind in ["improve","metropolis"]:
+        for track in range(4):
+            for level in range(7):
+                rows.append(text(improvement([kind,track,level])))
+    s = start("expansion","off")
+    city = provider()
+    city["permit"] = allow_city
+    extras = [extra("farm",allow_resource),extra("iron-world",allow_iron)]
+    for offered in [False,True]:
+        city["offers"] = city_offers if offered else none
+        for c in [False,True]:
+            for f in [False,True]:
+                for i in [False,True]:
+                    s.update({"cityOK":c,"farmOK":f,"ironOK":i})
+                    moves = menu(s,yes,None,extras,city)
+                    rows.append(text(["improve",0,1] in moves))
+    return rows
+def opened(n,extras,city):
+    s = play(None,"start",["expansion","off",n,"place"],yes,None,None,extras,city)
+    for _ in range(4*n):
+        play(s,"step",1,yes,None,None,extras,city)
+    if s["paid"]:
+        fail("premature production")
+    return s
+def check():
+    city = provider()
+    if "goods" in play(None,"start",["expansion","off"],yes,None,None,[],city):
+        fail("used city provider for fixture")
+    for n in [2,3,4]:
+        for extras in [[],[extra("farm",allow_farm),extra("iron-world",yes)]]:
+            s = opened(n,extras,city)
+            play(s,"roll",4,yes,None,None,extras,city)
+            tiles = [i for i,t in enumerate(s["terrain"]) if t[1] == 4]
+            if s["paid"] != tiles or s["goods"][1] != [len(tiles),0,0]:
+                fail("wrong production calls")
+            if ["improve",2,1] in s["menu"] or (extras and ["improve",1,1] in s["menu"]):
+                fail("veto ignored")
+            # At least one metropolis would be affordable without the city veto.
+            if not affordable(s["bank"][1],[2,4]+([0,0] if extras else [])):
+                fail("fixture cannot test metropolis veto")
+            if any([m[0] == "metropolis" for m in s["menu"]]):
+                fail("ordinary action ignored veto")
+            supplies = s["bank"][1][:]
+            supplies[0] += 9
+            play(s,"step",s["menu"].index(["improve",0,1]),yes,None,None,extras,city)
+            if s["levels"][1] != [1,0,0] or s["goods"][1] != [len(tiles)-1,0,0] or s["bank"][1] != supplies:
+                fail("incorrect improvement charge or reward")
+            if s["turn"] != 2 or s["p"] != 2 or s["die"] or s["menu"] or s["won"]:
+                fail("wrong improvement transition")
+rows = gates()
+check()
+`
+	compareFixture(t, "city", fixture, 4+2*4*7+16)
+}
+
+// specscore:verifies feature/local-match#ac:city-economy
+func TestInvalidCity(t *testing.T) {
+	th := &starlark.Thread{Name: "invalid-city"}
+	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fixture = mockCity + `
+def yes(*args):
+    return True
+def bad_permit(s,m):
+    return 1
+def injected(s):
+    return [["improve",1,1]]
+def malformed(s):
+    return [["improve",True,1]]
+def duplicate(s):
+    return [["improve",1,1],["improve",1,2]]
+def negative(s,m):
+    s["bank"][s["p"]][0] = -1
+def denied(s,m):
+    return m[0] != "improve"
+def start_city():
+    return play(None,"start",["expansion","off",2,"place"],yes,None,None,[],provider())
+def advance(s):
+    play(s,"step",0,yes,None,None,[],provider())
+def invalid(kind,fn):
+    city = provider()
+    s = start_city()
+    for _ in range(8):
+        advance(s)
+    if kind == "injected":
+        menu(s,yes,None,[{"offers":injected}],city)
+        return
+    if kind != "stale":
+        city[kind] = fn
+    play(s,"roll",4,yes,None,None,[],city)
+    if kind == "stale":
+        city["permit"] = denied
+    play(s,"step",s["menu"].index(["improve",0,1]),yes,None,None,[],city)
+`
+	for _, tc := range []struct{ script, want string }{
+		{`play(None,"start",["expansion","off",2,"place"],yes,None,None)`, "missing city provider"},
+		{`play(start_city(),"step",0,yes,None,None)`, "missing city provider"},
+		{`invalid("permit",bad_permit)`, "invalid permit"},
+		{`invalid("injected",injected)`, "improvement outside city offers"},
+		{`invalid("offers",malformed)`, "invalid city offer"},
+		{`invalid("offers",duplicate)`, "invalid city offer"},
+		{`invalid("apply",negative)`, "invalid resource vector"},
+		{`invalid("stale",denied)`, "stale or invalid choice"},
+		{`s=start_city(); s["goods"][1]=[0]; advance(s)`, "invalid city vector"},
+		{`s=start_city(); s["goods"][2][0]=-1; advance(s)`, "invalid city balance"},
+		{`s=start_city(); s["levels"][1][1]=True; advance(s)`, "invalid city balance"},
+		{`s=start_city(); s["levels"][2][2]=6; advance(s)`, "invalid city balance"},
+		{`s=start_city(); s["levels"].pop(); advance(s)`, "invalid city seats"},
+		{`s=start_city(); s["guilds"][0]=3; advance(s)`, "invalid guilds"},
+	} {
+		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "city-invalid.star", fixture+tc.script, g)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: %v", tc.script, err)
+		}
+	}
 }

@@ -52,7 +52,7 @@ New habitations require an empty building site at least two edges from every exi
 
 #### REQ: turn
 
-After placement, cycle through the surviving seats. Twelve road pieces per seat, including the first road. A turn harvests one wood and one ore, plus a roll bonus of wood on 1–3 or ore on 4–6. On six add one ore per rank of friendly knights. Choose one operation from the fresh menu. Pay its listed cost from the active bank. Bank exchange trades two wood for one ore. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
+After placement, cycle through the surviving seats. Each seat has twelve road pieces in total, including every road placed during the opening. A turn harvests one wood and one ore, plus a roll bonus of wood on 1–3 or ore on 4–6. On six add one ore per rank of friendly knights. Choose one operation from the fresh menu. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Bank exchange trades two wood for one ore. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
 Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. No action may include a subsequent attack in the same turn.
 
@@ -62,7 +62,15 @@ All player games produce from tiles. With neither extra selected preserve the or
 
 #### REQ: extras
 
-Use the host’s selected Farm then Iron World programs, omitting disabled entries. Setup receives a fresh four-slot cost table and bank, may set starting balances and prices, and returns a disjoint tile-to-resource overlay. Reject invalid resource indices, negative or malformed vectors, overlapping overlays and changes to selected IDs during a match. Combine standard and provider offers. For every candidate require each provider’s Boolean permit, sufficient funds in every slot and Standard availability. Farm actions require Farm enabled. Reject unknown action kinds. Recompute the menu on submission. Debit the chosen action once before applying its effect. For a farm action invoke each selected provider’s apply callback once. Keep provider prices and bonuses in their own programs.
+Use the host’s selected Farm then Iron World programs, omitting disabled entries. Setup receives a fresh four-slot cost table and bank, may set starting balances and prices, and returns a disjoint tile-to-resource overlay. Reject invalid resource indices, negative or malformed vectors, overlapping overlays and changes to selected IDs during a match. Combine standard and provider offers. For every candidate require each selected provider’s Boolean permit. Ordinary actions additionally require sufficient resources in every slot and Standard availability. Farm actions require Farm enabled. Reject unknown action kinds. Recompute the menu on submission. Debit ordinary resource prices once before applying the move. For a farm action invoke each selected provider’s apply callback once. Keep provider prices and bonuses in their own programs.
+
+#### REQ: city-economy
+
+A Cities & Knights game started with placement requires the city callbacks from the selected development program throughout the game. Standard games and fixed fixtures ignore them. Initialize the city state once after resource overlays. Keep commodities separate from resources. Opening placements grant no commodities. On a regular roll invoke city production once for each matching tile after ordinary production and selected resource effects.
+
+Only the city provider may offer `["improve", track, level]`, using integer track IDs 0–2 and levels 1–5. Reject malformed or duplicate offers and attempts to inject improvements from another source. Require a Boolean city permit on every regular candidate, including metropolises, and all selected resource permits on improvements. Rebuild the menu at submission. An accepted improvement invokes city apply once in place of resource debit, ordinary availability and combat resolution. Use the common scoring, victory and turn transition. The city provider owns guild assignment, prices, rewards, unlocks and progression.
+
+Validate each seat’s three nonnegative integer commodity counts and three integer levels from zero through five after every operation. Validate the resource bank even with neither resource pack selected. Reject inconsistent counts or negative balances.
 
 ## Acceptance Criteria
 
@@ -72,7 +80,7 @@ Use the host’s selected Farm then Iron World programs, omitting disabled entri
 
 ### AC: placement
 
-**Given** each player count in each preset, **when** choosing the first legal option on every placement step, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The first home leaves the starting bank unchanged. The second immediately adds exactly one resource per touching tile. Each seat starts regular play with two homes and ten spare roads. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
+**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The first home leaves the starting bank unchanged. The second immediately adds exactly one resource per touching tile. Each seat starts regular play with its chosen two homes, their chosen roads and ten spare road pieces. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
 
 ### AC: spacing
 
@@ -90,9 +98,13 @@ Use the host’s selected Farm then Iron World programs, omitting disabled entri
 
 **Given** substitute providers with custom costs, bonuses and vetoes, **when** rolling and spending, **then** use those prices and effects, honor both vetoes and spend one complete price for one turn. Invalid overlays, resource vectors, permits and mismatched provider IDs fail closed. Starting a subsequent plain match restores the original two-slot economy.
 
+### AC: city-economy
+
+**Given** each preset and start form, **when** selecting a city provider, **then** only a placement expansion requires and invokes it. Verify the provider decision and improvement format against Lean. Exercise a nonfirst opening site and road, matching tile calls, city vetoes, resource vetoes, one improvement per action, invalid balances and malformed offers. Preserve ordinary resources except for provider rewards. Reject a missing provider and any improvement offered by a resource pack.
+
 ### AC: rules
 
-**Given** every mode and action kind, **when** querying availability, **then** Lean agrees with Starlark over 896 profile, eligibility, cost and slot combinations with 80 successes. Exercise harvest, construction, termination, costs and the board invariants with the pinned providers in the host. A missing provider fails closed.
+**Given** every mode and ordinary action kind, **when** querying availability, **then** Lean agrees with Starlark over 896 profile, eligibility, cost and slot combinations with 80 successes. Exercise harvest, construction, termination, costs and the board invariants with the pinned providers in the host. A missing provider fails closed.
 
 ## Open Questions
 
