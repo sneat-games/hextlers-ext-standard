@@ -305,27 +305,36 @@ def guilds(s,i):
     for v in s["tiles"][i]:
         seat,level,_ = s["sites"][v]
         if level >= 2:
-            s["goods"][seat][s["guilds"][i]] += 1
-def shared(mode):
+            guild = s["guilds"][i]
+            if guild == -1:
+                s["bank"][seat][s["terrain"][i][0]] += 1
+            else:
+                s["goods"][seat][guild] += 1
+def shared(mode,tile):
     farm = {"id":"farm","setup":overlay,"produce":farm_bonus,"permit":yes,
             "offers":no_offers,"apply":noop}
     city = provider()
     city["produce"] = guilds
     s = play(None,"start",[mode,"off",2,"place"],yes,None,None,[farm],city)
     s["opening"],s["score"] = 0,[0,3 if mode == "standard" else 5,2]
-    # Tile 5 is the only two. Seat one has two homes plus one farm on it.
-    corners = s["tiles"][5]
-    s["farms"][5] = 1
+    # Seat one has two homes plus one farm beside a brick or wood tile.
+    corners = s["tiles"][tile]
+    s["farms"][tile] = 1
     s["sites"][corners[0]] = [1,2,[]]
     s["sites"][corners[2]] = [1,1 if mode == "standard" else 3,[]]
     s["sites"][corners[4]] = [2,2,[]]
     if mode == "standard":
-        play(s,"roll",[1,1],yes,None,None,[farm],city)
-        if s["bank"] != [[],[3,6,0,0],[1,3,0,0]]:
+        play(s,"roll",[5,6],yes,None,None,[farm],city)
+        if s["bank"] != [[],[2,3,5,0,1,1],[1,1,3,0,1,1]]:
             fail("wrong city, settlement or farm income")
+    elif tile == 4:
+        s["guilds"][4] = -1
+        play(s,"roll",[5,6,6],yes,None,None,[farm],city)
+        if s["bank"] != [[],[2,3,6,0,1,1],[1,1,3,0,1,1]] or s["goods"] != [[],[0]*3,[0]*3]:
+            fail("wrong resource-only city production")
     else:
-        play(s,"roll",[1,1,6],yes,None,None,[farm],city)
-        if s["bank"] != [[],[3,5,0,0],[1,2,0,0]] or s["goods"] != [[],[2,0,0],[1,0,0]]:
+        play(s,"roll",[2,6,6],yes,None,None,[farm],city)
+        if s["bank"] != [[],[6,2,1,0,1,1],[2,1,1,0,1,1]] or s["goods"] != [[],[2,0,0],[1,0,0]]:
             fail("wrong per-building resources, farm bonus or commodity income")
 
 def run():
@@ -347,7 +356,7 @@ def run():
                     s["sites"].append([0,0,[]])
             for die in [1,2]:
                 for mode in ["fixture","standard","expansion"]:
-                    s["bank"] = [[]]+[[0]*4 for _ in range(n)]
+                    s["bank"] = [[]]+[[0]*(4 if mode == "fixture" else 6) for _ in range(n)]
                     s["die"] = die
                     if mode != "fixture":
                         s["opening"],s["mode"] = 0,mode
@@ -360,8 +369,9 @@ def run():
             verdict = "true" if affordable(bits(bank),bits(price)) else "false"
             out.append("%d %d %s" % (bank,price,verdict))
     return out
-shared("standard")
-shared("expansion")
+shared("standard",4)
+shared("expansion",4)
+shared("expansion",0)
 rows = run()
 `
 	compareFixture(t, "production", fixture, 1+3*2*3*729+16*16)
@@ -791,6 +801,7 @@ def check():
     for n in [2,3,4]:
         for extras in [[],[extra("farm",allow_farm),extra("iron-world",yes)]]:
             s = opened(n,extras,city)
+            s["bank"][1][1] += 1
             play(s,"roll",[4,1,6],yes,None,None,extras,city)
             tiles = [i for i,t in enumerate(s["terrain"]) if t[1] == 5]
             if s["paid"] != tiles or s["goods"][1] != [len(tiles),0,0]:
@@ -798,7 +809,7 @@ def check():
             if ["improve",2,1] in s["menu"] or (extras and ["improve",1,1] in s["menu"]):
                 fail("veto ignored")
             # At least one metropolis would be affordable without the city veto.
-            if not affordable(s["bank"][1],[2,4]+([0,0] if extras else [])):
+            if not affordable(s["bank"][1],[2,4,0,0,0,0]):
                 fail("fixture cannot test metropolis veto")
             if any([m[0] == "metropolis" for m in s["menu"]]):
                 fail("ordinary action ignored veto")
@@ -874,6 +885,7 @@ def invalid(kind,fn):
 		{`s=start_city(); s["levels"][2][2]=6; advance(s)`, "invalid city balance"},
 		{`s=start_city(); s["levels"].pop(); advance(s)`, "invalid city seats"},
 		{`s=start_city(); s["guilds"][0]=3; advance(s)`, "invalid guilds"},
+		{`s=start_city(); s["guilds"][0]=-2; advance(s)`, "invalid guilds"},
 	} {
 		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "city-invalid.star", fixture+tc.script, g)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -938,7 +950,7 @@ def play_card():
     for keep in [True,False]:
         price = s["market"]["rates"][0]
         for _ in range(s["bank"][1][0]//price):
-            command(s,"market",["bank",s["market"]["rev"],[price,0,0,0,0,0,0],[0,1,0,0,0,0,0]])
+            command(s,"market",["bank",s["market"]["rev"],[price,0,0,0,0,0,0,0,0],[0,0,1,0,0,0,0,0,0]])
         for _ in range(s["bank"][1][0]//2*2):
             select(s,[m for m in s["menu"] if m[0] == "road"][0])
         wood = s["bank"][1][0]
@@ -959,7 +971,7 @@ def play_card():
 
 def maneuvers():
     s = opened()
-    s["bank"][1] = [8,8]
+    s["bank"][1] = [8,8,1,0,1,1]
     command(s,"roll",[4,1,6])
     recruit = [m for m in s["menu"] if m[0] == "recruit"][0]
     select(s,recruit)
@@ -996,6 +1008,7 @@ def finish():
         fail("final comparison")
     s = opened()
     s["sites"][0] = [1,3,[]]
+    s["bank"][1][4] += 1
     command(s,"roll",[4,1,6])
     city = [m for m in s["menu"] if m[0] == "city"][0]
     select(s,city)
@@ -1042,7 +1055,7 @@ def select(s,m):
     command(s,"step",s["menu"].index(m))
 def exchange(s):
     rev, peer = s["market"]["rev"], 3-s["p"]
-    give, take = [1,0,0,0,0,0,0], [0,1,0,0,0,0,0]
+    give, take = [1,0,0,0,0,0,0,0,0], [0,1,0,0,0,0,0,0,0]
     command(s,"market",["offer",rev,give,take,[peer]])
     command(s,"market",["reply",rev+1,peer,give,take])
     command(s,"market",["accept",rev+2,peer])
@@ -1076,7 +1089,7 @@ def blocked_wait():
 def priced_wait():
     s = opened()
     s["cost"] = dict(s["cost"])
-    s["cost"]["wait"] = [1,0]
+    s["cost"]["wait"] = [1,0,0,0,0,0]
     command(s,"roll",[3,3,6])
 def choice(op,index):
     s = opened()

@@ -1,0 +1,156 @@
+package standard
+
+import (
+	"strings"
+	"testing"
+
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
+)
+
+// Exercise the current four-slot Farm setup contract and Iron World's price
+// hooks. The host checks these same calls against its actual provider pins.
+const suppliesFixture = mockCity + turnHelpers + `
+def farm_setup(s):
+    s["farms"] = [0]*19
+    s["cost"]["farm"] = [1,1,1,0]
+    for hand in s["bank"][1:]:
+        hand[2] = 1
+    return {i:2 for i in [4,5,7,11,13,14]}
+
+def iron_setup(s):
+    for k in ["city","recruit"]:
+        s["cost"][k][3] = 1
+    for hand in s["bank"][1:]:
+        hand[3] = 1
+    return {i:3 for i in [3,6,12,15]}
+
+def no_offers(s):
+    return []
+def noop(*args):
+    pass
+def resource(id,setup):
+    return {"id":id,"setup":setup,"permit":yes,"produce":noop,"offers":no_offers,"apply":noop}
+def packs(farm,iron):
+    return ([resource("farm",farm_setup)] if farm else []) + ([resource("iron-world",iron_setup)] if iron else [])
+
+def player(mode,ext):
+    return play(None,"start",[mode,"off",2,"place"],yes,None,None,ext,provider())
+def do(s,ext,m):
+    play(s,"step",s["menu"].index(m),yes,None,None,ext,provider())
+def roll_seven(s,ext):
+    dice = [1,6] + ([6] if s["mode"] == "expansion" else [])
+    play(s,"roll",dice,yes,None,None,ext,provider())
+
+def check_fields(s,ext):
+    # Isolate a settlement on each tile. A second tile sharing the same
+    # corner cannot have the same pip, even when providers are selected.
+    for i,(kind,pip) in enumerate(s["terrain"]):
+        state = dict(s)
+        state["bank"] = [[],[0]*6,[0]*6]
+        state["sites"] = s["sites"][:]
+        state["sites"][s["tiles"][i][0]] = [2,1,[]]
+        state["die"] = pip
+        produce(state,ext)
+        if state["bank"] != [[],[0]*6,[int(k==kind) for k in range(6)]]:
+            fail("wrong field payment",i)
+
+def build(s,ext,iron):
+    for i,(v,a,b) in enumerate([(22,17,22),(31,31,36),(39,39,44),(14,9,14)]):
+        do(s,ext,["city" if s["mode"]=="expansion" and i>=2 else "settle",v])
+        do(s,ext,["road",a,b])
+    # After the white-die supplement this covers exactly three builds.
+    s["bank"][1] = [0,2,2,int(iron),3,1]
+    roll_seven(s,ext)
+    for move,price in [
+        (["road",12,17],[1,0,1,0,0,0]),
+        (["settle",12],[1,0,1,0,1,1]),
+        (["city",12],[0,3,0,int(iron),2,0]),
+    ]:
+        hand = s["bank"][1]
+        for j,cost in enumerate(price):
+            if cost:
+                held = hand[j]
+                hand[j] = cost-1
+                if move in menu(s,yes,None,ext,provider() if s["mode"]=="expansion" else None):
+                    fail("offered unaffordable build",move,j)
+                hand[j] = held
+        before = hand[:]
+        do(s,ext,move)
+        if s["bank"][1] != [held-price[i] for i,held in enumerate(before)]:
+            fail("wrong debit",move)
+    if s["bank"][1] != [0]*6 or s["sites"][12][:2] != [1,2]:
+        fail("unspent supplies or missing city")
+
+def price_rows(mode):
+    rows = []
+    for farm in [False,True]:
+        for iron in [False,True]:
+            ext = packs(farm,iron)
+            s = player(mode,ext)
+            if s["bank"] != [[]]+[[1,1,1,int(iron),1,1]]*2:
+                fail("wrong starting cards")
+            rows.append(str(s["bank"][1]))
+            rows.append(str([kind for kind,pip in s["terrain"]]))
+            for kind in [0,1,2,4,5]+([3] if iron else []):
+                if len({n:True for k,n in s["terrain"] if k == kind}) < 2:
+                    fail("insufficient production totals",kind)
+            check_fields(s,ext)
+            for k,price in s["cost"].items():
+                rows.append("%s %s" % (k,price))
+                for i in range(6):
+                    less = price[:]
+                    less[i] = max(0,less[i]-1)
+                    rows.append("true" if affordable(less,price) else "false")
+            build(s,ext,iron)
+    return rows
+
+def damaged(key,vector):
+    s = player("standard",[])
+    if key == "bank":
+        s["bank"][2] = vector
+    else:
+        s["cost"][key] = vector
+    command(s,"step",0)
+def bad_overlay(s):
+    return {1:3}
+def bad_price(s):
+    s["cost"]["farm"] = [1,1,1,0,0]
+    return {}
+`
+
+// specscore:verifies feature/local-match#ac:supplies
+func TestPlacedSupplies(t *testing.T) {
+	for _, mode := range []string{"standard", "expansion"} {
+		t.Run(mode, func(t *testing.T) {
+			compareFixture(t, "supplies", suppliesFixture+"\nrows = price_rows('"+mode+"')\n", 4*2+2*(13+14)*7)
+		})
+	}
+}
+
+// specscore:verifies feature/local-match#ac:supplies
+func TestInvalidSupplies(t *testing.T) {
+	th := &starlark.Thread{Name: "supplies"}
+	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "supplies.star", suppliesFixture, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ script, want string }{
+		{`damaged("bank",[1,1,1,0,1])`, "invalid resource vector"},
+		{`damaged("bank",[1,1,1,1,1,1])`, "invalid resource vector"},
+		{`damaged("bank",[1,1,1,0,1,-1])`, "invalid resource vector"},
+		{`damaged("city",[0,3,0,1,2,0])`, "invalid resource vector"},
+		{`damaged("settle",[1,0,1,0,True,1])`, "invalid resource vector"},
+		{`player("standard",[resource("farm",bad_overlay)])`, "invalid resource"},
+		{`player("standard",[resource("farm",bad_price)])`, "invalid resource vector"},
+	} {
+		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "reject.star", tc.script, f)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: %v", tc.script, err)
+		}
+	}
+}
