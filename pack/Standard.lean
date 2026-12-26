@@ -149,6 +149,42 @@ theorem anotherHome (mode : String) (pip seat level : Nat) (others : List (Nat �
 def affordable (bank price : List Nat) : Bool :=
   bank.length == price.length && (bank.zip price).all (fun (n,cost) => n >= cost)
 
+-- specscore:formalizes feature/local-match#req:supplies
+namespace Supplies
+-- Resource slots are wood, stone, brick, iron, grain and wool.
+def starter (iron : Bool) : List Nat := [1,1,1,if iron then 1 else 0,1,1]
+
+def field (iron : Bool) (i : Nat) : Nat :=
+  if iron && [3,6,12,15].contains i then 3
+  else if [4,5,7,11,13,14].contains i then 2
+  else if [2,12,15,18].contains i then 4
+  else if [8,16,17].contains i then 5
+  else if [1,3,9].contains i then 1
+  else 0
+
+def price (iron : Bool) (k : String) : List Nat :=
+  let metal := if iron then 1 else 0
+  match k with
+  | "road" => [1,0,1,0,0,0]
+  | "settle" => [1,0,1,0,1,1]
+  | "city" => [0,3,0,metal,2,0]
+  | "recruit" => [1,1,0,metal,0,0]
+  | "farm" => [1,1,1,0,0,0]
+  | _ => [(cost k).1,(cost k).2,0,0,0,0]
+
+def showSupplies : IO Unit := do
+  for farm in [false,true] do
+    for iron in [false,true] do
+      IO.println (starter iron)
+      IO.println ((List.range 19).map (field iron))
+      for k in kinds ++ (if farm then ["farm"] else []) do
+        let p := price iron k
+        IO.println s!"{k} {p}"
+        for i in [:6] do
+          let less := p.set i (p[i]! - 1)
+          IO.println (affordable less p)
+end Supplies
+
 def showProduction : IO Unit := do
   IO.println ((List.range 19).map terrainEntry)
   -- Each corner is vacant, has a bare knight, or has one of two rotating home owners.
@@ -189,7 +225,7 @@ def showPlacement : IO Unit := do
   -- Compare ordinary terrain and a synthetic overlay supplied by the test.
   for overlay in [false,true] do
     let resources := (List.range 19).map fun i =>
-      if overlay && i == 7 then 2 else if overlay && i == 3 then 3 else i % 2
+      if overlay && i == 7 then 2 else if overlay && i == 3 then 3 else Supplies.field false i
     let order := siteOrder resources
     for n in [2,3,4] do
       for mode in ["standard","expansion"] do
@@ -304,16 +340,15 @@ def showTurns : IO Unit := do
 
 namespace Market
 -- specscore:formalizes feature/local-match#req:ports
--- Slots 0..6 are wood, stone, brick, iron, paper, coin and cloth.
-def kinds (farm iron city : Bool) : List Nat :=
-  [0,1] ++ (if farm then [2] else []) ++ (if iron then [3] else []) ++
-  (if city then [4,5,6] else [])
+-- Display order differs from storage. Goods follow all six resource slots.
+def kinds (iron city : Bool) : List Nat :=
+  [0,2,1,4,5] ++ (if iron then [3] else []) ++ (if city then [6,7,8] else [])
 
 abbrev Port := Nat × Nat × Int
 abbrev Home := Nat × Nat × Nat
 
-def ports (farm iron : Bool) : List Port :=
-  [(6,10,0),(32,37,-1),(49,53,if farm then 2 else -1),
+def ports (iron : Bool) : List Port :=
+  [(6,10,0),(15,20,4),(32,37,-1),(46,50,5),(49,53,2),
    (43,47,1),(16,21,-1),(0,4,if iron then 3 else -1)]
 
 def controls (homes : List Home) (p : Nat) (coast : List Port) (kind : Int) : Bool :=
@@ -325,7 +360,7 @@ def price (matching generic : Bool) : Nat :=
 
 def rates (active : Nat) (enabled : List Nat) (homes : List Home) (coast : List Port) :=
   let hasPort := controls homes active coast
-  (List.range 7).map fun i =>
+  (List.range 9).map fun i =>
     if enabled.contains i then price (hasPort i) (hasPort (-1)) else 0
 
 theorem priority (generic : Bool) : price true generic = 2 := rfl
@@ -337,7 +372,7 @@ abbrev Basket := List Nat
 abbrev Terms := Basket × Basket
 
 def basket (enabled : List Nat) (b : Basket) : Bool :=
-  b.length == 7 && b.any (· > 0) &&
+  b.length == 9 && b.any (· > 0) &&
   b.zipIdx.all fun (n,i) => n <= 99 && (n == 0 || enabled.contains i)
 
 def pairs (enabled : List Nat) (t : Terms) : Bool :=
@@ -474,6 +509,13 @@ end Market
 namespace Dice
 def labels : List Nat := [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
 
+theorem productive (iron : Bool) :
+    ((Supplies.starter iron).zipIdx.all fun (qty,r) =>
+      let tokens := labels.zipIdx.filterMap fun (n,i) =>
+        if Supplies.field iron i == r then some n else none
+      qty == 0 || tokens.eraseDups.length ≥ 2) = true := by
+  cases iron <;> decide
+
 def faces := [1,2,3,4,5,6]
 def ways (total : Nat) : Nat :=
   (faces.flatMap fun w => faces.filter (fun r => w + r == total)).length
@@ -533,8 +575,9 @@ def showRolls : IO Unit := do
           let paid := labels.zipIdx.filterMap (fun (t,i) => if t == total then some i else none)
           let (wood,stone) := harvest 0 0 2 resolved[0]!
           let income := fun (kind : Nat) =>
-            (paid.filter (fun i => i%2 == kind && tiles[i]!.contains 6)).length
-          IO.println s!"{dice} {resolved} {[wood+income 0,stone+income 1]} {paid}"
+            (paid.filter (fun i => Supplies.field false i == kind && tiles[i]!.contains 6)).length
+          let credits := [wood+income 0,stone+income 1] ++ [2,3,4,5].map income
+          IO.println s!"{dice} {resolved} {credits} {paid}"
   for p in [1,2,3] do
     for mask in [:8] do
       let cards := 0 :: (List.range 3).map fun i => mask / 2^i % 2
@@ -543,6 +586,8 @@ def showRolls : IO Unit := do
 end Dice
 
 def main (args : List String) : IO Unit := do
+  if args == ["supplies"] then
+    return ← Supplies.showSupplies
   if args == ["dice"] then
     return ← Dice.showRolls
   if args == ["turns"] then

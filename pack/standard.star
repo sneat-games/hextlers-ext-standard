@@ -92,10 +92,23 @@ def blocked_sites(s):
 # specscore:implements feature/local-match#req:dice
 TOKENS = [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
 
+# specscore:implements feature/local-match#req:supplies
+# Stable slots: wood, stone, brick, iron, grain, wool. Commodities follow.
+RESOURCES = 6
+CARDS = RESOURCES + 3
+FIELDS = [0,1,4, 1,2,2,0, 2,5,1,0,2, 4,2,2,4, 5,5,4]
+
+def placed_prices():
+    prices = {k: price + [0,0,0,0] for k,price in COST.items()}
+    prices["road"] = [1,0,1,0,0,0]
+    prices["settle"] = [1,0,1,0,1,1]
+    prices["city"] = [0,3,0,0,2,0]
+    return prices
+
 # specscore:implements feature/local-match#req:placement
 def base_terrain(placed=False):
     if placed:
-        return [[i%2,pip] for i,pip in enumerate(TOKENS)]
+        return [[FIELDS[i],pip] for i,pip in enumerate(TOKENS)]
     # Single-die terrain is confined to the fixed, non-placement fixtures.
     return [[i%2,1+min(i,18-i)%6] for i in range(19)]
 
@@ -152,7 +165,6 @@ def begin_placement(s):
     s["score"] = [0]*(n+1)
     s["roads"] = []
     s["stock"] = [0]+[12]*n
-    s["terrain"] = base_terrain(True)
     s["odds"] = [6-magnitude(7-pip) for pip in TOKENS]
     s["dice"], s["awards"] = [],[]
     s["opening"], s["openingSite"] = 1,-1
@@ -238,15 +250,25 @@ def candidates(s, ask, campaign):
 def configure(s, extras, ids):
     s["farm"] = "farm" in ids
     s["iron"] = "iron-world" in ids
-    s["terrain"] = base_terrain("opening" in s)
-    s["bank"] = [[]]+[[1,1,0,0] for _ in s["score"][1:]]
-    s["cost"] = {k: price + [0,0] for k,price in COST.items()}
+    placed = "opening" in s
+    s["terrain"] = base_terrain(placed)
+    starter = [1,1,1,int(s["iron"]),1,1] if placed else [1,1,0,0]
+    s["bank"] = [[]]+[starter[:] for _ in s["score"][1:]]
+    s["cost"] = placed_prices() if placed else {k: price + [0,0] for k,price in COST.items()}
     claimed = {}
     for ext in extras:
-        for i,resource in ext["setup"](s).items():
+        overlay = ext["setup"](s)
+        # Farm declares its price in the original four slots. Its brick
+        # starter and fields already agree with the base layout.
+        if placed and ext["id"] == "farm":
+            price = s["cost"].get("farm")
+            if type(price) == "list" and len(price) == 4:
+                s["cost"]["farm"] = price + [0,0]
+        for i,resource in overlay.items():
             if type(i) != "int" or i < 0 or i >= len(s["tiles"]) or i in claimed:
                 fail("invalid or overlapping terrain")
-            if type(resource) != "int" or resource < 0 or resource >= 4:
+            if (type(resource) != "int" or resource < 0 or resource >= len(starter) or
+                (placed and resource == 3 and not s["iron"])):
                 fail("invalid resource")
             claimed[i] = True
             s["terrain"][i][0] = resource
@@ -255,9 +277,12 @@ def configure(s, extras, ids):
 def check_resources(s):
     if len(s["bank"]) != len(s["score"]) or s["bank"][0] != []:
         fail("invalid seats")
-    width = 4 if s.get("farm",False) or s.get("iron",False) else 2
+    placed = "opening" in s
+    width = RESOURCES if placed else (4 if s.get("farm",False) or s.get("iron",False) else 2)
     for vector in s["cost"].values() + s["bank"][1:]:
-        if type(vector) != "list" or len(vector) != width or any([type(n) != "int" or n < 0 for n in vector]):
+        if (type(vector) != "list" or len(vector) != width or
+            any([type(n) != "int" or n < 0 for n in vector]) or
+            (placed and not s["iron"] and vector[3] != 0)):
             fail("invalid resource vector")
 
 # specscore:implements feature/local-match#req:city-economy
@@ -284,7 +309,7 @@ def check_city(s):
                 if type(n) != "int" or n < 0 or (key == "levels" and n > 5):
                     fail("invalid city balance")
     guilds = s.get("guilds")
-    if type(guilds) != "list" or len(guilds) != len(s["tiles"]) or any([type(n) != "int" or n not in (0,1,2) for n in guilds]):
+    if type(guilds) != "list" or len(guilds) != len(s["tiles"]) or any([type(n) != "int" or n not in (-1,0,1,2) for n in guilds]):
         fail("invalid guilds")
 
 def improvement(m):
@@ -354,10 +379,10 @@ def affordable(bank, price):
 
 # specscore:implements feature/local-match#req:ports
 def new_market(s):
-    farm, iron = s.get("farm",False), s.get("iron",False)
-    kinds = [0,1] + ([2] if farm else []) + ([3] if iron else []) + ([4,5,6] if "goods" in s else [])
-    # Every fifth coastal side, clockwise. A disabled specialty becomes generic.
-    ports = [[6,10,0],[32,37,-1],[49,53,2 if farm else -1],
+    iron = s["iron"]
+    kinds = [0,2,1,4,5] + ([3] if iron else []) + ([6,7,8] if "goods" in s else [])
+    # Clockwise, with disjoint endpoints. A disabled specialty becomes generic.
+    ports = [[6,10,0],[15,20,4],[32,37,-1],[46,50,5],[49,53,2],
              [43,47,1],[16,21,-1],[0,4,3 if iron else -1]]
     market = {"rev":0,"ports":ports,"kinds":kinds,"used":[],"sent":0,"offer":None}
     market["rates"] = port_rates(s,market)
@@ -371,14 +396,14 @@ def port_rates(s,market):
             if owner == s["p"] and level in (1,2,3):
                 controlled[kind] = True
     regular = 3 if -1 in controlled else 4
-    rates = [0]*7
+    rates = [0]*CARDS
     for kind in market["kinds"]:
         rates[kind] = 2 if kind in controlled else regular
     return rates
 
 # specscore:implements feature/local-match#req:market
 def valid_basket(kinds,basket):
-    return (type(basket) == "list" and len(basket) == 7 and
+    return (type(basket) == "list" and len(basket) == CARDS and
             all([type(n) == "int" and 0 <= n and n <= 99 and (i in kinds or n == 0)
                  for i,n in enumerate(basket)]) and any(basket))
 
@@ -392,14 +417,13 @@ def bank_price(rates,give,take):
             [n for n in take if n] == [1])
 
 def wallet(s,p):
-    raw = s["bank"][p]
-    return raw + [0]*(4-len(raw)) + (s["goods"][p] if "goods" in s else [0]*3)
+    return s["bank"][p] + (s["goods"][p] if "goods" in s else [0]*3)
 
 def transfer(s,p,give,take):
     updated = [n-give[i]+take[i] for i,n in enumerate(wallet(s,p))]
-    s["bank"][p] = updated[:len(s["bank"][p])]
+    s["bank"][p] = updated[:RESOURCES]
     if "goods" in s:
-        s["goods"][p] = updated[4:]
+        s["goods"][p] = updated[RESOURCES:]
 
 def eligible(s,peer):
     return (type(peer) == "int" and peer > 0 and peer < len(s["score"]) and
@@ -570,7 +594,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         if len(arg) == 4:
             begin_placement(s)
-        if extras:
+        if extras or "opening" in s:
             configure(s,extras,ids)
         city = city_provider(s,city)
         if city != None:

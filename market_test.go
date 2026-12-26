@@ -27,7 +27,7 @@ func marketCases(t *testing.T) []string {
 	lean("-o", filepath.Join(dir, "Standard.olean"), "pack/Standard.lean")
 	rows := lean("MarketCases.lean")
 	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling expiry")
-	if len(rows) != len(names)+890 {
+	if len(rows) != len(names)+1152 {
 		t.Fatalf("got %d lines", len(rows))
 	}
 	for i, n := range names {
@@ -75,7 +75,7 @@ def market_start(homes):
     s = base(True,True,True)
     s["opening"],s["die"],s["dice"] = 0,7,[1,6,6]
     s["score"] = [0,1,1,1]
-    s["bank"] = [[],[5,4,0,1],[0,2,2,1],[2,1,1,2]]
+    s["bank"] = [[],[5,4,0,1,2,2],[0,2,2,1,1,1],[2,1,1,2,1,1]]
     s["goods"] = [[],[1,0,1],[0,1,1],[1,1,0]]
     for v,p,n in homes:
         s["sites"][v] = [p,n,[]]
@@ -164,7 +164,7 @@ func TestMarketTurns(t *testing.T) {
 def live():
     s = play(None,"start",["standard","on",2,"place"],yes,campaign,resolve)
     select(s,["settle",6])
-    if s["market"]["rates"] != [2,4,0,0,0,0,0]:
+    if s["market"]["rates"] != [2,4,4,0,4,4,0,0,0]:
         fail("wrong initial port")
     for _ in range(7):
         command(s,"step",0)
@@ -173,13 +173,13 @@ def live():
         fail("old menu or stale revision")
     return s
 def wood(n):
-    return [n,0,0,0,0,0,0]
-stone = [0,1,0,0,0,0,0]
+    return [n,0,0,0,0,0,0,0,0]
+stone = [0,1,0,0,0,0,0,0,0]
 def exchange_bank():
     s = live()
     before = s["bank"][1][:]
     command(s,"market",["bank",9,wood(2),stone])
-    if s["bank"][1] != [before[0]-2,before[1]+1] or s["p"] != 1 or s["die"] != 7:
+    if s["bank"][1] != [before[0]-2,before[1]+1]+before[2:] or s["p"] != 1 or s["die"] != 7:
         fail("wrong bank effect")
     if s["menu"] != menu(s,yes,campaign,[]):
         fail("menu was not refreshed")
@@ -200,21 +200,31 @@ def snapshot_consent():
     if s["market"]["offer"]["give"] != wood(1):
         fail("offer changed after publication")
     command(s,"market",["accept",11,2])
-    if s["bank"][1] != [initial[0]-1,initial[1]+1]:
+    if s["bank"][1] != [initial[0]-1,initial[1]+1]+initial[2:]:
         fail("approved terms changed")
 def mixed_basket():
     s = market_start([])
     s["bank"][2][2] = 4
-    give, take = [2,1,0,0,0,0,0], [0,0,4,0,0,0,0]
+    give, take = [2,1,0,0,0,0,0,0,0], [0,0,4,0,0,0,0,0,0]
     submit(s,["offer",13,give,take,[2]])
     submit(s,["reply",14,2,give,take])
     if s["market"]["offer"]["replies"] != {"2":[give,take]}:
         fail("unmodified acceptance changed")
     submit(s,["accept",15,2])
-    if s["bank"] != [[],[3,3,4,1],[2,3,0,1],[2,1,1,2]]:
+    if s["bank"] != [[],[3,3,4,1,2,2],[2,3,0,1,1,1],[2,1,1,2,1,1]]:
         fail("wrong final balances for two wood and one stone for four brick")
     if s["market"]["offer"] != None or s["market"]["used"] != [2]:
         fail("unsettled offer")
+def base_resources():
+    s = live()
+    before = [hand[:] for hand in s["bank"]]
+    give, take = [0,0,1,0,1,0,0,0,0], [0,0,0,0,0,1,0,0,0]
+    command(s,"market",["offer",9,give,take,[2]])
+    command(s,"market",["reply",10,2,give,take])
+    command(s,"market",["accept",11,2])
+    for seat,sign in [(1,1),(2,-1)]:
+        if s["bank"][seat] != [count+sign*(take[k]-give[k]) for k,count in enumerate(before[seat])]:
+            fail("wrong brick-grain-wool exchange without Farm")
 def siege(s,m):
     s["sites"][6] = [2,0,[[1,1]]]
 def expiry():
@@ -278,6 +288,7 @@ def finished():
 		{`exchange_bank()`, ""},
 		{`snapshot_consent()`, ""},
 		{`mixed_basket()`, ""},
+		{`base_resources()`, ""},
 		{`expiry()`, ""},
 		{`opening()`, "trade unavailable"},
 		{`before()`, "trade unavailable"},
@@ -286,10 +297,11 @@ def finished():
 		{`eliminated_peer()`, "unavailable audience"},
 		{`veto()`, "trade blocked"},
 		{`inject()`, "trades require market commands"},
-		{`command(live(),"market",["bank",9,wood(4),stone])`, "wrong bank price"},
-		{`command(live(),"market",["bank",9,wood(2),[0,0,0,0,1,0,0]])`, "unavailable terms"},
+		{`command(live(),"market",["bank",9,wood(3),stone])`, "wrong bank price"},
+		{`command(live(),"market",["bank",9,wood(2),[0,0,0,0,0,0,1,0,0]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(1),[0,0,0,1,0,0,0,0,0],[2]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(1),[0,-1,0,0,0,0,0,0,0],[2]])`, "unavailable terms"},
 		{`command(live(),"market",["offer",9,wood(1),[0,0,1,0,0,0,0],[2]])`, "unavailable terms"},
-		{`command(live(),"market",["offer",9,wood(1),[0,-1,0,0,0,0,0],[2]])`, "unavailable terms"},
 		{`command(live(),"market",["bank",9,wood(True),stone])`, "unavailable terms"},
 		{`command(live(),"market",["bank",9,wood(2),stone,1])`, "invalid or stale trade"},
 		{`command(live(),"market",["offer",9,wood(1),stone,[2.0]])`, "unavailable audience"},
