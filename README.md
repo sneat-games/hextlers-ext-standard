@@ -30,7 +30,17 @@ When a seat loses its last home, clear its remaining units, farms and roads and 
 
 In all player games a roll pays **every** player with a settlement, city or metropolis on a matching tile. Multiple homes on the same tile give one payment. A lone knight gives none. [Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own terrain, prices, eligibility checks and effects. The fixed fixture without extras retains only the original harvest.
 
-Standard pack revision 5 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Without either extension wood and stone are the only resources.
+Standard pack revision 6 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Without either extension wood and stone are the only resources.
+
+## Trade
+
+After rolling, exchange four identical cards for one different card at the bank. A settlement, city or metropolis on a port gives you its rate. A generic port takes three. A matching specialist takes two of its marked resource. A knight alone cannot hold a port. Control changes immediately when a home falls.
+
+You can offer any mix of enabled resources and commodities to one or more opponents. Each player can pass, agree or suggest different terms. Confirm one reply to complete a deal. You may send up to three offers and complete one deal per opponent each turn. The bank stays available after an offer closes. Only a completed exchange earns the time bonus.
+
+Send a revision-bound `market` command to `play` for [trades and replies](spec/features/local-match/README.md#req-market). The host supplies the acting seat, checks identity, keeps offers private to participants and enforces the timer. The pack checks quantities, parties and consent on the trusted local state. Fixed test fixtures have no market. The generic `trade` declaration covers an action slot only. Its ordinary cost is zero because the market determines the actual payment.
+
+The [Lean comparison suite](MarketCases.lean) checks ten theorem dependencies and 890 rows against Starlark, including the port table, endpoint control, multi-card settlement and withdrawal. Run `go test -run TestMarket -count=1` for focused checks.
 
 ## City improvements
 
