@@ -93,6 +93,53 @@ def blocked_sites(s):
 def base_terrain():
     return [[i%2,1+min(i,18-i)%6] for i in range(19)]
 
+# specscore:implements feature/local-match#req:timing
+CLOCK = {"pre":5, "turn":60, "bonus":10}
+
+def safe_menu(moves):
+    if not moves or moves[0] != ["wait"]:
+        fail("missing safe wait")
+    return moves
+
+def turn_outcome(turn,scores,ended):
+    # The final comparison is deferred until End. Immediate wins still count.
+    return winner(turn if ended else 0,scores)
+
+# specscore:implements feature/local-match#req:timber
+def public_window(cards):
+    return cards == 1
+
+def before_menu(cards,wood):
+    if not public_window(cards):
+        return []
+    return safe_menu([["wait"],["timber"]] if wood < 2 else [["wait"]])
+
+def decide_before(s,index):
+    p = s["p"]
+    moves = before_menu(s["cards"][p],s["bank"][p][0])
+    if moves != s["menu"] or index < 0 or index >= len(moves):
+        fail("stale or invalid pre-roll choice")
+    if moves[index][0] == "timber":
+        s["cards"][p] = 0
+        s["bank"][p][0] += 2
+    s["before"], s["menu"] = False,[]
+
+# specscore:implements feature/local-match#req:maneuver
+MANEUVERS = ("move","attack","capture","defeat")
+
+def maneuver_allowed(kind,maneuvered,recruited):
+    return kind not in MANEUVERS or (not maneuvered and not recruited)
+
+def rotate(s):
+    s["p"] = next_seat(s["score"],s["p"])
+    s["turn"] += 1
+    if "opening" in s:
+        s["maneuvered"], s["recruited"] = False,False
+        p = s["p"]
+        s["before"] = public_window(s["cards"][p])
+        if s["before"]:
+            s["menu"] = before_menu(s["cards"][p],s["bank"][p][0])
+
 def begin_placement(s):
     n = len(s["score"])-1
     s["sites"] = [[0,0,[]] for _ in s["coords"]]
@@ -101,6 +148,8 @@ def begin_placement(s):
     s["stock"] = [0]+[12]*n
     s["terrain"] = base_terrain()
     s["opening"], s["openingSite"] = 1,-1
+    s["clock"], s["before"], s["cards"] = CLOCK,False,[0]*(n+1)
+    s["serial"], s["maneuvered"], s["recruited"] = 0,False,False
 
 def placement_menu(s):
     if s["opening"] % 2 == 0:
@@ -276,12 +325,16 @@ def menu(s, ask, campaign, extras, city=None):
             if all(permits):
                 moves.append(m)
             continue
+        if not maneuver_allowed(m[0],s.get("maneuvered",False),s.get("recruited",False)):
+            continue
         price = s["cost"][m[0]]
+        if m[0] == "wait" and any(price):
+            fail("wait must be free")
         funded = "funded" if affordable(bank,price) else "short"
         clear = "clear" if all(permits) else "blocked"
         if propose(s["mode"],s["combat"],farm,m[0],clear,funded) == "allowed":
             moves.append(m)
-    return moves
+    return safe_menu(moves)
 
 def apply_ordinary(s, m, resolve, extras):
     k, p, sites = m[0], s["p"], s["sites"]
@@ -298,7 +351,10 @@ def apply_ordinary(s, m, resolve, extras):
         sites[m[1]][1] += 1
     elif k == "recruit":
         sites[m[1]][0] = p
-        sites[m[1]][2].append([s["turn"],1])
+        if "opening" in s:
+            s["serial"] += 1
+            s["recruited"] = True
+        sites[m[1]][2].append([s.get("serial",s["turn"]),1])
     elif k == "promote":
         for unit in sites[m[1]][2]:
             if unit[0] == m[2]:
@@ -308,11 +364,14 @@ def apply_ordinary(s, m, resolve, extras):
             ext["apply"](s,m)
     elif k != "wait":
         resolve(s,m)
+        if "opening" in s and k in MANEUVERS:
+            s["maneuvered"] = True
 
 def apply_move(s, m, resolve, extras, city=None):
     if m[0] == "improve":
         city["apply"](s,m)
-    else:
+        s["cards"][s["p"]] = 1
+    elif m[0] != "wait":
         apply_ordinary(s,m,resolve,extras)
     before = s["score"]
     s["score"] = [0]*len(before)
@@ -320,12 +379,13 @@ def apply_move(s, m, resolve, extras, city=None):
         s["score"][owner] += base
     for seat in eliminated(before,s["score"]):
         eliminate(s,seat)
-    s["won"] = winner(s["turn"],s["score"])
+    ended = m[0] == "wait" or "opening" not in s
+    s["won"] = turn_outcome(s["turn"],s["score"],ended)
     s["menu"] = []
-    s["die"] = 0
-    if not s["won"]:
-        s["p"] = next_seat(s["score"],s["p"])
-        s["turn"] += 1
+    if ended or s["won"]:
+        s["die"] = 0
+        if not s["won"]:
+            rotate(s)
 
 # Backend contract: pass only a private mutable copy, commit only on success.
 def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
@@ -360,6 +420,10 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         if choices != s["menu"] or arg < 0 or arg >= len(choices):
             fail("stale or invalid placement")
         place(s,choices[arg])
+    elif s.get("before",False):
+        if op != "step":
+            fail("pre-roll choice required")
+        decide_before(s,arg)
     elif op == "roll" and not s["die"] and 1 <= arg and arg <= 6:
         p = s["p"]
         s["die"] = arg
@@ -372,7 +436,6 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             s["bank"][p][i] += n
         if "terrain" in s:
             produce(s,extras,city)
-        s["menu"] = menu(s,ask,campaign,extras,city)
     elif op == "step" and s["die"]:
         moves = menu(s,ask,campaign,extras,city)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
@@ -384,6 +447,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         check_resources(s)
     if city != None:
         check_city(s)
+    if s["die"]:
+        s["menu"] = menu(s,ask,campaign,extras,city)
     return s
 
 def magnitude(n):

@@ -224,7 +224,76 @@ def showCity : IO Unit := do
         for iron in flags do
           IO.println (admitted offer city farm iron)
 
+-- specscore:formalizes feature/local-match#req:timing
+-- One CLI slot admits one command. A placed player can submit another
+-- command after a successful nonterminal operation without rolling again.
+inductive Phase where | placement | before | roll | action | finish
+
+def seconds (phase : Phase) (accepted terminal : Bool) : Nat :=
+  if !accepted || terminal then 0 else
+  match phase with
+  | .before => 5
+  | .roll => 60
+  | .action => 10
+  | .placement | .finish => 0
+
+theorem bonusOnlyOnSuccess (ok done : Bool) :
+    seconds .action ok done = 10 ↔ ok ∧ ¬ done := by
+  cases ok <;> cases done <;> decide
+
+theorem noBonusOnExit : seconds .finish true false = 0 := by decide
+
+def outcome (turn : Nat) (scores : List Nat) (ended : Bool) : Nat :=
+  winner (if ended then turn else 0) scores
+
+theorem boundedEnd (turn : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.length) :
+    outcome turn scores true ≠ 0 := bounded turn scores h
+
+-- specscore:formalizes feature/local-match#req:timber
+def timberChoice (count wood : Nat) : Nat × Bool :=
+  (seconds .before (count == 1) false, count == 1 && wood < 2)
+
+theorem privateWood (count a b : Nat) :
+    (timberChoice count a).1 = (timberChoice count b).1 := rfl
+
+def useTimber (count wood : Nat) (spend : Bool) : Nat × Nat :=
+  if spend && (timberChoice count wood).2 then (0,wood+2) else (count,wood)
+
+-- specscore:formalizes feature/local-match#req:maneuver
+def canAct (kind : String) (moved recruited : Bool) : Bool :=
+  match kind with
+  | "move" | "attack" | "capture" | "defeat" => !(moved || recruited)
+  | _ => true
+
+theorem cannotMoveThenAttack (recruited : Bool) :
+    canAct "attack" true recruited = false := by cases recruited <;> decide
+
+theorem positiveSerial (n : Nat) : n + 1 > n ∧ n + 1 ≠ 0 := by omega
+
+def showTurns : IO Unit := do
+  let flags := [false,true]
+  IO.println [seconds .before true false,seconds .roll true false,seconds .action true false]
+  for count in [:2] do
+    for wood in [:4] do
+      let (time,canPlay) := timberChoice count wood
+      let (kept,banked) := useTimber count wood false
+      let (spent,updated) := useTimber count wood true
+      IO.println [time,if canPlay then 1 else 0,kept,banked,spent,updated]
+  for kind in ["move","attack","capture","defeat","remove","recruit","wait"] do
+    for moved in flags do
+      for recruited in flags do
+        IO.println (canAct kind moved recruited)
+  for n in [2,3,4] do
+    for high in [1,5,7] do
+      for other in [0,1,5] do
+        let scores := high :: List.replicate (n-1) other
+        for t in [1,24*n] do
+          for ended in flags do
+            IO.println (outcome t scores ended)
+
 def main (args : List String) : IO Unit := do
+  if args == ["turns"] then
+    return ← showTurns
   if args == ["city"] then
     return ← showCity
   if args == ["placement"] then
