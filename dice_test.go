@@ -16,7 +16,7 @@ def sample(base,mode,dice):
     # Synthetic homes isolate white-die knight income and a single port site.
     s = dict(base)
     s["sites"] = base["sites"][:]
-    s["bank"] = [[],[0,0],[0,0]]
+    s["bank"] = [[],[0]*6,[0]*6]
     s["market"] = dict(base["market"])
     s["cards"] = [0,0,0]
     if mode == "expansion":

@@ -42,7 +42,7 @@ The first player to seven points or last remaining player wins. At the end of tu
 
 Start player games and their replays with `[mode,combat,N,"place"]` on an empty board. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of twelve pieces. Rank offered sites by number of adjacent tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
 
-Start each player with one wood and one stone plus one unit of each enabled extra resource. The first building grants no resources. The second immediately grants one additional unit of each touching tile’s resource, once per tile, even for a city. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
+Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. The first building grants no resources. The second immediately grants one additional unit of each touching tile’s resource, once per tile, even for a city. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
 
 During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll.
 
@@ -56,15 +56,33 @@ After placement, cycle through the surviving seats. Each seat has twelve road pi
 
 Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
 
+#### REQ: supplies
+
+Use six slots for every placed resource balance and ordinary price, in storage order wood, stone, brick, iron, grain, wool. Reserve iron at zero unless Iron World is enabled. Keep costs and resources identical between presets. Show wood, brick, stone, grain and wool first, then iron if enabled. Keep the three expansion commodities separate. All opening placements are free.
+
+| Action after placement | Cost |
+|---|---|
+| Road | 1 wood and 1 brick |
+| Settlement | 1 wood, 1 brick, 1 grain and 1 wool |
+| City upgrade | 3 stone and 2 grain |
+| Metropolis | 2 wood and 4 stone, with city provider permission |
+| Recruit knight | 1 wood and 1 stone |
+| Promote knight | 2 stone |
+| Farm | 1 wood, 1 stone and 1 brick, when enabled |
+
+Iron World adds one iron to the city upgrade and recruitment prices. Knight prices are provisional Hextlers rules. Require each ingredient independently. An accepted build spends the exact price once. The existing two-slot schedule remains the projection for fixed fixtures without resource overlays.
+
 #### REQ: ports
 
-The active player needs one stone. Before placing a settlement, they can see which coastal sites would let them pay less wood. In player games expose six non-overlapping ports, clockwise every fifth coastal edge. Each entry in `market.ports` is a pair of ascending site IDs followed by the payment kind, or −1 for generic.
+The active player needs one stone. Before placing a settlement, they can see which coastal sites would let them pay less wood. In player games expose eight non-overlapping coastal ports in clockwise order. Each entry in `market.ports` is a pair of ascending site IDs followed by the payment kind, or −1 for generic.
 
 | Edge | Specialty |
 |---|---|
 | 6–10 | Wood |
+| 15–20 | Grain |
 | 32–37 | Generic |
-| 49–53 | Brick with Farm, otherwise generic |
+| 46–50 | Wool |
+| 49–53 | Brick |
 | 43–47 | Stone |
 | 16–21 | Generic |
 | 0–4 | Iron with Iron World, otherwise generic |
@@ -75,7 +93,7 @@ Owning a settlement, city or metropolis on either endpoint controls the port. Ro
 
 After rolling, the active player sends one private offer to one or more living opponents or trades with the bank. Use `play` with operation `market` and a list argument. The host authenticates the active seat except for a reply or pass, where it authenticates the named recipient. The host supplies only trusted state from the last successful command, processes one command at a time and discards any failed transition. Fixed fixtures, setup, pre-roll and completed games exclude the market.
 
-`market.rev` starts at zero and advances once per accepted roll, step or market command. Reject stale revisions and malformed commands. `give` and `take` always describe **the active seat’s** side, including counteroffers. Each is a seven-slot list of integers from 0 to 99 in wood, stone, brick, iron, paper, coin and cloth order. Both lists must contain cards. No kind may appear on both sides. `market.kinds` holds enabled indices, with brick from Farm, iron from Iron World and commodities from Cities & Knights. Action cards are excluded.
+`market.rev` starts at zero and advances once per accepted roll, step or market command. Reject stale revisions and malformed commands. `give` and `take` always describe **the active seat’s** side, including counteroffers. Each is a nine-slot list of integers from 0 to 99 in wood, stone, brick, iron, grain, wool, paper, coin and cloth order. Both lists must contain cards. No kind may appear on both sides. `market.kinds` holds enabled indices in display order. Start with `[0,2,1,4,5]`, append `[3]` for Iron World and `[6,7,8]` for Cities & Knights. Farm does not change tradeable cards. Action cards are excluded.
 
 | Argument | Effect |
 |---|---|
@@ -124,15 +142,15 @@ The nineteen entries in `odds` are ordered like the tiles and count matching ord
 
 #### REQ: production
 
-Player games use the two-dice token table. For tile index `i` use wood on even and stone on odd indices. Apply selected resource overlays at setup without changing the numbers. Keep the active player’s separate white die harvest. Without overlays use wood and stone balances. With Farm or Iron World enabled use wood, stone (ore), brick and iron in that order.
+Player games use the two-dice token table. Assign fields by zero-based tile index. Wood occupies 0, 6, 10. Stone occupies 1, 3, 9. Brick occupies 4, 5, 7, 11, 13, 14. Grain occupies 2, 12, 15, 18. Wool occupies 8, 16, 17. Iron World changes 3, 6, 12 and 15 to iron. Every enabled resource appears on at least two different numbers. Farm uses the same brick fields and starting brick as the base island. Keep the active player’s separate white die harvest.
 
-On each matching tile count every adjacent building, including several owned by the same seat. A settlement yields one resource in both presets. A Standard city yields two resources. In Cities & Knights a city or metropolis yields one resource and the city provider grants one guild commodity. A knight alone earns nothing. Call each selected provider’s production effect once per matching tile. A farm adds one extra resource for its owner regardless of the number of homes on that tile.
+On each matching tile count every adjacent building, including several owned by the same seat. A settlement yields one resource in both presets. A Standard city yields two resources. In Cities & Knights a city or metropolis yields one resource from Standard. The city provider grants the second card. Wood gives paper, stone gives coin and wool gives cloth. On brick, grain or iron the second card is another unit of the same resource. A knight alone earns nothing. Call each selected provider’s production effect once per matching tile. A farm adds one extra resource for its owner regardless of the number of homes on that tile.
 
 Fixed fixtures alone accept a single integer die. Without extras these fixtures retain only the original harvest. With overlays they use number `1 + min(i,18-i) % 6` and pay a single resource per represented owner per matching tile.
 
 #### REQ: extras
 
-Use the host’s selected Farm then Iron World programs, omitting disabled entries. Setup receives a fresh four-slot cost table and bank, may set starting balances and prices, and returns a disjoint tile-to-resource overlay. Reject invalid resource indices, negative or malformed vectors, overlapping overlays and changes to selected IDs during a match. Combine standard and provider offers. For every candidate require each selected provider’s Boolean permit. Ordinary actions additionally require sufficient resources in every slot and Standard availability. Farm actions require Farm enabled. Reject unknown action kinds. Recompute the menu on submission. Debit ordinary resource prices once before applying the move. For a farm action invoke each selected provider’s apply callback once. Keep provider prices and bonuses in their own programs.
+Use the host’s selected Farm then Iron World programs, omitting disabled entries. Setup receives a fresh six-slot cost table and bank in placed games or four slots in fixed fixtures. It may set starting balances and prices and returns a disjoint tile-to-resource overlay. In placed games extend a four-slot Farm price with two zeros for grain and wool. Reject invalid resource indices, negative or malformed vectors, overlapping overlays and changes to selected IDs during a match. Combine standard and provider offers. For every candidate require each selected provider’s Boolean permit. Ordinary actions additionally require sufficient resources in every slot and Standard availability. Farm actions require Farm enabled. Reject unknown action kinds. Recompute the menu on submission. Debit ordinary resource prices once before applying the move. For a farm action invoke each selected provider’s apply callback once. Keep provider prices and bonuses in their own programs.
 
 #### REQ: city-economy
 
@@ -140,7 +158,7 @@ A Cities & Knights game started with placement requires the city callbacks from 
 
 Only the city provider may offer `["improve", track, level]`, using integer track IDs 0–2 and levels 1–5. Reject malformed or duplicate offers and attempts to inject improvements from another source. Require a Boolean city permit on every regular candidate, including metropolises, and all selected resource permits on improvements. Rebuild the menu at submission. An accepted improvement invokes city apply once in place of resource debit, ordinary availability and combat resolution. Use the common scoring, victory and turn transition. The city provider owns guild assignment, prices, rewards, unlocks and progression.
 
-Validate each seat’s three nonnegative integer commodity counts and three integer levels from zero through five after every operation. Validate the resource bank even with neither resource pack selected. Reject inconsistent counts or negative balances.
+Accept integer guild IDs 0–2 for commodities and −1 for resource-only production. Validate each seat’s three nonnegative integer commodity counts and three integer levels from zero through five after every operation. Validate the resource bank even with neither resource pack selected. Reject inconsistent counts or negative balances.
 
 ## Acceptance Criteria
 
@@ -159,6 +177,10 @@ Validate each seat’s three nonnegative integer commodity counts and three inte
 ### AC: roster
 
 **Given** two, three or four seats, **when** playing a match, **then** Lean and Starlark agree on the opening, next live seat and outcomes. Reject counts outside that range. Pass-only games draw at 48, 72 and 96 turns respectively. Test seats three and four winning, elimination while others continue, and clearing only the eliminated seat’s property. A 5–3–3 finish goes to seat one. A 5–5–3 finish draws.
+
+### AC: supplies
+
+**Given** both presets with each combination of Farm and Iron World, **when** starting a player game, **then** compare all six starting slots, 19 field assignments and ordinary prices with Lean. Verify at least two different production totals for every enabled resource. Check exact payments and one missing unit of each required ingredient. Reject disabled iron, invalid vector widths and unaffordable builds. Exercise a regular turn spending the new prices and confirm the charged amounts.
 
 ### AC: ports
 
@@ -186,11 +208,11 @@ Validate each seat’s three nonnegative integer commodity counts and three inte
 
 ### AC: production
 
-**Given** a tile with a settlement and city owned by one player and a second city owned by a rival, **when** a roll matches in Standard, **then** credit three resources to the first and two to the rival. With a farm the first player gets one extra. In the expansion test an owner with a city, metropolis and farm receiving three resources and two commodities while the rival’s city receives one of each. A different roll pays nothing for that tile. Verify income in a player game without extras on the first regular roll. Compare 729 corner patterns across two to four seats, both presets and the fixed fixture, on matching and nonmatching rolls. Compare terrain and four-slot affordability against Lean.
+**Given** a tile with a settlement and city owned by one player and a second city owned by a rival, **when** a roll matches in Standard, **then** credit three resources to the first and two to the rival. With a farm the first player gets one extra. On expansion wood test an owner with a city, metropolis and farm receiving three resources and two commodities while the rival’s city receives one of each. On expansion brick the same homes and farm give five and two brick respectively, with no commodities. A different roll pays nothing for that tile. Verify income in a player game without extras on the first regular roll. Compare 729 corner patterns across two to four seats, both presets and the fixed fixture, on matching and nonmatching rolls. Compare terrain and four-slot affordability against Lean.
 
 ### AC: extras
 
-**Given** substitute providers with custom costs, bonuses and vetoes, **when** rolling and spending, **then** use those prices and effects, honor both vetoes and spend one complete price for one turn. Invalid overlays, resource vectors, permits and mismatched provider IDs fail closed. Starting a subsequent plain match restores the original two-slot economy.
+**Given** substitute providers with custom costs, bonuses and vetoes, **when** rolling and spending, **then** use those prices and effects, honor both vetoes and spend one complete price for one turn. Invalid overlays, resource vectors, permits and mismatched provider IDs fail closed. Starting a subsequent plain player game keeps all five base resources. A fixed fixture without extras retains its original two-slot economy.
 
 ### AC: city-economy
 
