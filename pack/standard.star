@@ -89,8 +89,14 @@ def blocked_sites(s):
             blocked[a], blocked[b] = True, True
     return blocked
 
+# specscore:implements feature/local-match#req:dice
+TOKENS = [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
+
 # specscore:implements feature/local-match#req:placement
-def base_terrain():
+def base_terrain(placed=False):
+    if placed:
+        return [[i%2,pip] for i,pip in enumerate(TOKENS)]
+    # Single-die terrain is confined to the fixed, non-placement fixtures.
     return [[i%2,1+min(i,18-i)%6] for i in range(19)]
 
 # specscore:implements feature/local-match#req:timing
@@ -146,7 +152,9 @@ def begin_placement(s):
     s["score"] = [0]*(n+1)
     s["roads"] = []
     s["stock"] = [0]+[12]*n
-    s["terrain"] = base_terrain()
+    s["terrain"] = base_terrain(True)
+    s["odds"] = [6-magnitude(7-pip) for pip in TOKENS]
+    s["dice"], s["awards"] = [],[]
     s["opening"], s["openingSite"] = 1,-1
     s["clock"], s["before"], s["cards"] = CLOCK,False,[0]*(n+1)
     s["serial"], s["maneuvered"], s["recruited"] = 0,False,False
@@ -230,7 +238,7 @@ def candidates(s, ask, campaign):
 def configure(s, extras, ids):
     s["farm"] = "farm" in ids
     s["iron"] = "iron-world" in ids
-    s["terrain"] = base_terrain()
+    s["terrain"] = base_terrain("opening" in s)
     s["bank"] = [[]]+[[1,1,0,0] for _ in s["score"][1:]]
     s["cost"] = {k: price + [0,0] for k,price in COST.items()}
     claimed = {}
@@ -259,7 +267,7 @@ def uses_city(mode, placed):
 def city_provider(s, city):
     if not uses_city(s["mode"],"opening" in s):
         return None
-    hooks = ["setup","produce","offers","permit","apply"]
+    hooks = ["setup","produce","offers","permit","apply","event"]
     if type(city) != "dict" or any([type(city.get(h)) != "function" for h in hooks]):
         fail("missing city provider")
     return city
@@ -283,6 +291,42 @@ def improvement(m):
     return (type(m) == "list" and len(m) == 3 and m[0] == "improve" and
             type(m[1]) == "int" and m[1] in (0,1,2) and
             type(m[2]) == "int" and m[2] >= 1 and m[2] <= 5)
+
+# specscore:implements feature/local-match#req:timber
+def award_cards(s,city,red,event):
+    p, seats, before = s["p"], len(s["score"])-1, s["cards"][:]
+    city["event"](s,red,event)
+    cards, awards = s.get("cards"), s.get("awards")
+    if (type(cards) != "list" or len(cards) != seats+1 or cards[0] != 0 or
+        any([type(n) != "int" or n not in (0,1) for n in cards]) or
+        type(awards) != "list" or any([type(seat) != "int" for seat in awards])):
+        fail("invalid event cards")
+    granted = []
+    for i in range(seats):
+        seat = (p+i-1)%seats+1
+        if cards[seat] != before[seat]:
+            if not s["score"][seat] or cards[seat] != 1:
+                fail("invalid grant")
+            granted.append(seat)
+    if awards != granted:
+        fail("wrong awards")
+
+# specscore:implements feature/local-match#req:dice
+def roll(s,arg,city):
+    if "opening" not in s:
+        if type(arg) != "int" or arg < 1 or arg > 6:
+            fail("wrong phase")
+        s["die"] = arg
+        return arg
+    expected = 3 if city != None else 2
+    if (type(arg) != "list" or len(arg) != expected or
+        any([type(face) != "int" or face < 1 or face > 6 for face in arg])):
+        fail("invalid dice")
+    white, red = arg[:2]
+    s["dice"], s["die"], s["awards"] = arg[:], white+red, []
+    if city != None:
+        award_cards(s,city,red,arg[2])
+    return white
 
 def produce(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
@@ -487,7 +531,6 @@ def apply_ordinary(s, m, resolve, extras):
 def apply_move(s, m, resolve, extras, city=None):
     if m[0] == "improve":
         city["apply"](s,m)
-        s["cards"][s["p"]] = 1
     elif m[0] != "wait":
         apply_ordinary(s,m,resolve,extras)
     before = s["score"]
@@ -501,6 +544,8 @@ def apply_move(s, m, resolve, extras, city=None):
     s["menu"] = []
     if ended or s["won"]:
         s["die"] = 0
+        if "opening" in s:
+            s["dice"], s["awards"] = [],[]
         if not s["won"]:
             rotate(s)
 
@@ -529,7 +574,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     city = city_provider(s,city)
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
-    if s["won"] or (op != "market" and type(arg) != "int"):
+    if s["won"] or (op not in ("market","roll") and type(arg) != "int"):
         fail("invalid command")
     before_turn = s["turn"]
     if op == "market":
@@ -545,15 +590,15 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         if op != "step":
             fail("pre-roll choice required")
         decide_before(s,arg)
-    elif op == "roll" and not s["die"] and 1 <= arg and arg <= 6:
+    elif op == "roll" and not s["die"]:
         p = s["p"]
-        s["die"] = arg
+        white = roll(s,arg,city)
         ranks = 0
         for owner,_,army in s["sites"]:
             if owner == p:
                 for _,rank in army:
                     ranks += rank
-        for i,n in enumerate(harvest(ranks,arg)):
+        for i,n in enumerate(harvest(ranks,white)):
             s["bank"][p][i] += n
         if "terrain" in s:
             produce(s,extras,city)

@@ -73,7 +73,7 @@ def market_start(homes):
     # Synthetic post-roll hands include commodities, shortages and a
     # nonparticipant. Real pass-and-build games are exercised separately.
     s = base(True,True,True)
-    s["opening"],s["die"] = 0,1
+    s["opening"],s["die"],s["dice"] = 0,7,[1,6,6]
     s["score"] = [0,1,1,1]
     s["bank"] = [[],[5,4,0,1],[0,2,2,1],[2,1,1,2]]
     s["goods"] = [[],[1,0,1],[0,1,1],[1,1,0]]
@@ -168,7 +168,7 @@ def live():
         fail("wrong initial port")
     for _ in range(7):
         command(s,"step",0)
-    command(s,"roll",1)
+    command(s,"roll",[1,6])
     if ["trade"] in s["menu"] or s["market"]["rev"] != 9:
         fail("old menu or stale revision")
     return s
@@ -179,7 +179,7 @@ def exchange_bank():
     s = live()
     before = s["bank"][1][:]
     command(s,"market",["bank",9,wood(2),stone])
-    if s["bank"][1] != [before[0]-2,before[1]+1] or s["p"] != 1 or s["die"] != 1:
+    if s["bank"][1] != [before[0]-2,before[1]+1] or s["p"] != 1 or s["die"] != 7:
         fail("wrong bank effect")
     if s["menu"] != menu(s,yes,campaign,[]):
         fail("menu was not refreshed")
@@ -202,6 +202,19 @@ def snapshot_consent():
     command(s,"market",["accept",11,2])
     if s["bank"][1] != [initial[0]-1,initial[1]+1]:
         fail("approved terms changed")
+def mixed_basket():
+    s = market_start([])
+    s["bank"][2][2] = 4
+    give, take = [2,1,0,0,0,0,0], [0,0,4,0,0,0,0]
+    submit(s,["offer",13,give,take,[2]])
+    submit(s,["reply",14,2,give,take])
+    if s["market"]["offer"]["replies"] != {"2":[give,take]}:
+        fail("unmodified acceptance changed")
+    submit(s,["accept",15,2])
+    if s["bank"] != [[],[3,3,4,1],[2,3,0,1],[2,1,1,2]]:
+        fail("wrong final balances for two wood and one stone for four brick")
+    if s["market"]["offer"] != None or s["market"]["used"] != [2]:
+        fail("unsettled offer")
 def siege(s,m):
     s["sites"][6] = [2,0,[[1,1]]]
 def expiry():
@@ -215,7 +228,7 @@ def expiry():
     command(s,"step",0)
     if s["market"]["offer"] != None or s["market"]["sent"]:
         fail("end turn must clear offer")
-    command(s,"roll",1)
+    command(s,"roll",[1,6])
     play(s,"step",s["menu"].index(["attack"]),yes,campaign,siege)
     if s["market"]["rates"][0] == 2:
         fail("bare knight took port")
@@ -264,6 +277,7 @@ def finished():
 	for _, tc := range []struct{ script, want string }{
 		{`exchange_bank()`, ""},
 		{`snapshot_consent()`, ""},
+		{`mixed_basket()`, ""},
 		{`expiry()`, ""},
 		{`opening()`, "trade unavailable"},
 		{`before()`, "trade unavailable"},

@@ -558,6 +558,13 @@ def init_city(s):
     s["levels"] = [[]]+[[0,0,0] for _ in s["score"][1:]]
     s["guilds"] = [0]*19
     s["paid"] = []
+    s["events"] = []
+def city_event(s,red,event):
+    s["events"].append([red,event,len(s["paid"])])
+    seat = s["p"] if event == 1 else next_seat(s["score"],s["p"])
+    if event in (1,2) and s["cards"][seat] == 0:
+        s["cards"][seat] = 1
+        s["awards"].append(seat)
 def city_income(s,i):
     s["paid"].append(i)
     s["goods"][s["p"]][0] += 1
@@ -572,7 +579,7 @@ def city_apply(s,m):
     s["bank"][p][0] += 9
 def provider():
     return {"setup":init_city,"produce":city_income,"offers":city_offers,
-            "permit":city_permit,"apply":city_apply}
+            "permit":city_permit,"apply":city_apply,"event":city_event}
 `
 
 // specscore:verifies feature/local-match#ac:placement
@@ -641,15 +648,17 @@ def check_opening(mode,n,extras,last):
     if not extras:
         # Roll a pip touching seat one's first home and verify the tile credit.
         die = [s["terrain"][j][1] for j,tile in enumerate(s["tiles"]) if first in tile][0]
-        expected[1][0] += 1 + int(die <= 3)
-        expected[1][1] += 1 + int(die > 3)
+        white = min(6,die-1)
+        expected[1][0] += 1 + int(white <= 3)
+        expected[1][1] += 1 + int(white > 3)
         for j,tile in enumerate(s["tiles"]):
             resource,pip = s["terrain"][j]
             if pip == die:
                 for p in range(1,n+1):
                     if any([s["sites"][v][0] == p for v in tile]):
                         expected[p][resource] += 1
-        play(s,"roll",die,yes,None,None,extras,city)
+        faces = [white,die-white] + ([6] if mode == "expansion" else [])
+        play(s,"roll",faces,yes,None,None,extras,city)
         if s["bank"] != expected:
             fail("ordinary tiles did not produce")
     return out
@@ -734,8 +743,8 @@ def check():
     for n in [2,3,4]:
         for extras in [[],[extra("farm",allow_farm),extra("iron-world",yes)]]:
             s = opened(n,extras,city)
-            play(s,"roll",4,yes,None,None,extras,city)
-            tiles = [i for i,t in enumerate(s["terrain"]) if t[1] == 4]
+            play(s,"roll",[4,1,6],yes,None,None,extras,city)
+            tiles = [i for i,t in enumerate(s["terrain"]) if t[1] == 5]
             if s["paid"] != tiles or s["goods"][1] != [len(tiles),0,0]:
                 fail("wrong production calls")
             if ["improve",2,1] in s["menu"] or (extras and ["improve",1,1] in s["menu"]):
@@ -750,7 +759,7 @@ def check():
             play(s,"step",s["menu"].index(["improve",0,1]),yes,None,None,extras,city)
             if s["levels"][1] != [1,0,0] or s["goods"][1] != [len(tiles)-1,0,0] or s["bank"][1] != supplies:
                 fail("incorrect improvement charge or reward")
-            if s["turn"] != 1 or s["p"] != 1 or s["die"] != 4 or s["cards"][1] != 1 or s["paid"] != tiles:
+            if s["turn"] != 1 or s["p"] != 1 or s["die"] != 5 or s["cards"][1] or s["paid"] != tiles:
                 fail("wrong improvement transition")
             play(s,"step",0,yes,None,None,extras,city)
             if s["turn"] != 2 or s["p"] != 2 or s["die"] or s["menu"] or s["won"]:
@@ -797,7 +806,7 @@ def invalid(kind,fn):
         return
     if kind != "stale":
         city[kind] = fn
-    play(s,"roll",4,yes,None,None,[],city)
+    play(s,"roll",[4,1,6],yes,None,None,[],city)
     if kind == "stale":
         city["permit"] = denied
     play(s,"step",s["menu"].index(["improve",0,1]),yes,None,None,[],city)
@@ -869,13 +878,13 @@ def model_rows():
 
 def play_card():
     s = opened()
-    command(s,"roll",4)
+    command(s,"roll",[4,1,1])
     paid = s["paid"][:]
     select(s,["improve",0,1])
     if s["cards"] != [0,1,0] or s["before"]:
         fail("missing card or premature window")
     exchange(s)
-    if s["paid"] != paid or s["p"] != 1 or s["turn"] != 1 or s["die"] != 4:
+    if s["paid"] != paid or s["p"] != 1 or s["turn"] != 1 or s["die"] != 5:
         fail("extra roll, income or seat change")
     # Keep a legal card on one turn, then play it on the next.
     for keep in [True,False]:
@@ -888,7 +897,7 @@ def play_card():
         command(s,"step",0)
         if s["before"] or s["die"] or s["p"] != 2:
             fail("cardless player must roll without a window")
-        command(s,"roll",4)
+        command(s,"roll",[4,3,6])
         command(s,"step",0)
         if not s["before"] or s["menu"] != [["wait"],["timber"]]:
             fail("missing choice")
@@ -898,12 +907,12 @@ def play_card():
             fail("card decision must yield to roll")
         if s["cards"][1] != int(keep) or s["bank"][1][0] != (wood if keep else wood+2):
             fail("wrong card effect")
-        command(s,"roll",4)
+        command(s,"roll",[4,1,6])
 
 def maneuvers():
     s = opened()
     s["bank"][1] = [8,8]
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
     recruit = [m for m in s["menu"] if m[0] == "recruit"][0]
     select(s,recruit)
     select(s,recruit)
@@ -914,13 +923,13 @@ def maneuvers():
     command(s,"step",0)
     if s["recruited"] or s["maneuvered"] or s["serial"] != 2:
         fail("recruit reset")
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
     select(s,["move"])
     if not s["maneuvered"] or any([m[0] in MANEUVERS for m in s["menu"]]):
         fail("second maneuver")
     select(s,["remove"])
     command(s,"step",0)
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
     if s["recruited"] or s["maneuvered"] or ["attack"] not in s["menu"]:
         fail("maneuver reset")
     select(s,["attack"])
@@ -930,7 +939,7 @@ def maneuvers():
 def finish():
     s = opened()
     s["turn"] = 48
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
     exchange(s)
     if s["won"] or s["turn"] != 48 or not s["die"]:
         fail("premature final comparison")
@@ -939,7 +948,7 @@ def finish():
         fail("final comparison")
     s = opened()
     s["sites"][0] = [1,3,[]]
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
     city = [m for m in s["menu"] if m[0] == "city"][0]
     select(s,city)
     if s["won"] != 1 or s["score"][1] != 7 or s["die"]:
@@ -951,9 +960,9 @@ def long_match():
     for _ in range(8):
         command(s,"step",0)
     for turn in range(1,49):
-        command(s,"roll",1)
+        command(s,"roll",[1,6])
         exchange(s)
-        if s["won"] or s["turn"] != turn or s["die"] != 1:
+        if s["won"] or s["turn"] != turn or s["die"] != 7:
             fail("unexpected turn cap")
         command(s,"step",0)
     if s["won"] != 3:
@@ -1015,26 +1024,26 @@ def blocked_wait():
     s = opened()
     city = provider()
     city["permit"] = veto_wait
-    play(s,"roll",3,yes,campaign,resolve,[],city)
+    play(s,"roll",[3,3,6],yes,campaign,resolve,[],city)
 def priced_wait():
     s = opened()
     s["cost"] = dict(s["cost"])
     s["cost"]["wait"] = [1,0]
-    command(s,"roll",3)
+    command(s,"roll",[3,3,6])
 def choice(op,index):
     s = opened()
     s["cards"][2] = 1
     s["bank"][2][0] = 2
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
     command(s,"step",0)
     if not s["before"] or s["menu"] != [["wait"]]:
         fail("private wood leaked through public phase")
     command(s,op,index)
 def reroll():
     s = opened()
-    command(s,"roll",2)
+    command(s,"roll",[2,3,6])
     exchange(s)
-    command(s,"roll",4)
+    command(s,"roll",[4,1,6])
 `
 	for _, tc := range []struct{ script, want string }{
 		{`blocked_wait()`, "missing safe wait"},
