@@ -129,10 +129,21 @@ def showMap : IO Unit := do
 -- specscore:formalizes feature/local-match#req:production
 def terrainEntry (i : Nat) : List Nat := [i % 2, 1 + (min i (18-i)) % 6]
 
--- A corner contributes its seat only for a habitation. Presence, not the
--- number or level of homes, determines the tile credit for that seat.
-def tileCredit (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
-  if die = pip ∧ corners.any (fun (owner,base) => owner == seat && base > 0) then 1 else 0
+-- Resource credits only. The city provider counts the commodity income.
+def buildingCredit (mode : String) (level : Nat) : Nat :=
+  if level == 0 then 0 else if mode == "standard" && level == 2 then 2 else 1
+
+def tileCredit (mode : String) (die pip seat : Nat) (corners : List (Nat × Nat)) : Nat :=
+  if die != pip then 0 else
+  let credits := (corners.map fun (owner,level) =>
+    if owner == seat then buildingCredit mode level else 0).sum
+  if mode == "fixture" then min credits 1 else credits
+
+theorem anotherHome (mode : String) (pip seat level : Nat) (others : List (Nat × Nat))
+    (h : mode ≠ "fixture") :
+    tileCredit mode pip pip seat ((seat,level) :: others) =
+      buildingCredit mode level + tileCredit mode pip pip seat others := by
+  simp [tileCredit, h]
 
 -- specscore:formalizes feature/local-match#req:extras
 def affordable (bank price : List Nat) : Bool :=
@@ -148,8 +159,9 @@ def showProduction : IO Unit := do
         if home == 0 then (if i % 2 == 0 then 0 else 1 + i % n,0)
         else (1 + (i+home-1) % n,1 + i % 3)
       for die in [1,2] do
-        let credits := (List.range n).map fun i => tileCredit die 1 (i+1) corners
-        IO.println s!"{n} {mask} {die} {credits}"
+        for mode in ["fixture","standard","expansion"] do
+          let credits := (List.range n).map fun i => tileCredit mode die 1 (i+1) corners
+          IO.println s!"{n} {mask} {die} {mode} {credits}"
   let bits := fun (n : Nat) => (List.range 4).map (fun i => n / 2^i % 2)
   for bank in [:16] do
     for price in [:16] do
@@ -458,7 +470,81 @@ theorem expiry (s : State) (rotate : Bool) :
 
 end Market
 
+-- specscore:formalizes feature/local-match#req:dice
+namespace Dice
+def labels : List Nat := [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
+
+def faces := [1,2,3,4,5,6]
+def ways (total : Nat) : Nat :=
+  (faces.flatMap fun w => faces.filter (fun r => w + r == total)).length
+
+theorem odds :
+    (List.range 11).map (fun i => ways (2+i)) = [1,2,3,4,5,6,5,4,3,2,1] := by decide
+
+theorem noSeven : 7 ∉ labels := by decide
+
+def legal (cities : Bool) (dice : List Nat) : Bool :=
+  dice.length == (if cities then 3 else 2) && dice.all (fun n => faces.contains n)
+
+-- Retain the white face for active harvest. The red face combines with
+-- white for production and reaches the event provider unchanged.
+def result (cities : Bool) (dice : List Nat) : Option (List Nat) :=
+  if legal cities dice then
+    match dice with
+    | [w,r] => some [w,w+r]
+    | [w,r,e] => some [w,w+r,r,e]
+    | _ => none
+  else none
+
+theorem eventDoesNotChangeTotal (w r e : Nat) (hw : w ∈ faces)
+    (hr : r ∈ faces) (he : e ∈ faces) :
+    result true [w,r,e] = some [w,w+r,r,e] ∧ result false [w,r] = some [w,w+r] := by
+  simp [result, legal, hw, hr, he]
+
+-- specscore:formalizes feature/local-match#req:timber
+-- The city provider decides who qualifies. Standard checks that the
+-- report names exactly the new cards in clockwise order.
+def grants (p : Nat) (scores old cards : List Nat) : Option (List Nat) := do
+  let n := scores.length - 1
+  guard (cards.length == n+1 && cards.head? == some 0 && cards.all (· ≤ 1))
+  let order := (List.range n).map (fun i => (p-1+i) % n + 1)
+  let changed := order.filter fun i => old[i]? != cards[i]?
+  guard (changed.all fun i => scores[i]?.getD 0 > 0 && cards[i]? == some 1)
+  return changed
+
+theorem oneSlot (p : Nat) (scores old cards seats : List Nat)
+    (h : grants p scores old cards = some seats) : cards.all (· ≤ 1) = true := by
+  cases e : cards.all (· ≤ 1) with
+  | false =>
+    simp [grants, guard, e] at h
+    contradiction
+  | true => rfl
+
+def showRolls : IO Unit := do
+  IO.println labels
+  IO.println (labels.map ways)
+  for cities in [false,true] do
+    for white in faces do
+      for red in faces do
+        for event in (if cities then faces else [0]) do
+          let dice := [white,red] ++ (if cities then [event] else [])
+          let resolved := (result cities dice).getD []
+          let total := resolved[1]!
+          let paid := labels.zipIdx.filterMap (fun (t,i) => if t == total then some i else none)
+          let (wood,stone) := harvest 0 0 2 resolved[0]!
+          let income := fun (kind : Nat) =>
+            (paid.filter (fun i => i%2 == kind && tiles[i]!.contains 6)).length
+          IO.println s!"{dice} {resolved} {[wood+income 0,stone+income 1]} {paid}"
+  for p in [1,2,3] do
+    for mask in [:8] do
+      let cards := 0 :: (List.range 3).map fun i => mask / 2^i % 2
+      IO.println ((grants p [0,1,1,1] [0,0,0,0] cards).getD [])
+
+end Dice
+
 def main (args : List String) : IO Unit := do
+  if args == ["dice"] then
+    return ← Dice.showRolls
   if args == ["turns"] then
     return ← showTurns
   if args == ["city"] then
