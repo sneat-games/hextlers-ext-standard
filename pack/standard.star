@@ -20,11 +20,12 @@ def harvest(ranks, die):
     return [1 + int(die <= 3), 1 + int(die > 3) + (ranks if die == 6 else 0)]
 
 # specscore:implements feature/local-match#req:roster
-def winner(turn, scores):
+# specscore:implements feature/local-match#req:victory
+def winner(turn, scores, goal):
     seats = len(scores)-1
     living = [p for p in range(1,seats+1) if scores[p] > 0]
     high = max(scores)
-    if len(living) > 1 and high < 7 and turn < 24*seats:
+    if len(living) > 1 and high < goal and turn < 24*seats:
         return 0
     leaders = [p for p in living if scores[p] == high]
     return leaders[0] if len(leaders) == 1 else seats+1
@@ -76,7 +77,7 @@ def start(mode, combat, seats=2):
     for i,v in enumerate([22,31,14,39][:seats]):
         sites[v] = [i+1,1,[]]
     roads = [[17,22,1],[31,36,2],[9,14,3],[39,44,4]][:seats]
-    return {"mode":mode, "combat":combat, "coords":coords, "tiles":tiles, "edges":edges, "sites":sites,
+    return {"mode":mode, "combat":combat, "goal":13 if mode == "expansion" else 10, "coords":coords, "tiles":tiles, "edges":edges, "sites":sites,
             "roads":roads, "stock":[0]+[11]*seats, "lost":[0]*(seats+1),
             "p":1, "turn":1, "score":[0]+[1]*seats, "bank":[[]]+[[1,1] for _ in range(seats)],
             "won":0, "die":0, "cost":COST, "menu":[]}
@@ -120,9 +121,9 @@ def safe_menu(moves):
         fail("missing safe wait")
     return moves
 
-def turn_outcome(turn,scores,ended):
+def turn_outcome(turn,scores,ended,goal):
     # The final comparison is deferred until End. Immediate wins still count.
-    return winner(turn if ended else 0,scores)
+    return winner(turn if ended else 0,scores,goal)
 
 # specscore:implements feature/local-match#req:timber
 def public_window(cards):
@@ -562,7 +563,9 @@ def apply_ordinary(s, m, resolve, extras):
         if "opening" in s and k in MANEUVERS:
             s["maneuvered"] = True
 
-def apply_move(s, m, resolve, extras, city=None):
+def apply_move(s, m, resolve, extras, city=None, goal=None):
+    if goal == None:
+        goal = s["goal"]
     if m[0] == "improve":
         city["apply"](s,m)
     elif m[0] != "wait":
@@ -574,7 +577,9 @@ def apply_move(s, m, resolve, extras, city=None):
     for seat in eliminated(before,s["score"]):
         eliminate(s,seat)
     ended = m[0] == "wait" or "opening" not in s
-    s["won"] = turn_outcome(s["turn"],s["score"],ended)
+    if type(s["goal"]) != "int" or s["goal"] != goal:
+        fail("changed victory goal")
+    s["won"] = turn_outcome(s["turn"],s["score"],ended,s["goal"])
     s["menu"] = []
     if ended or s["won"]:
         s["die"] = 0
@@ -583,16 +588,23 @@ def apply_move(s, m, resolve, extras, city=None):
         if not s["won"]:
             rotate(s)
 
+# specscore:implements feature/local-match#req:victory
 # Backend contract: pass only a private mutable copy, commit only on success.
 def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     ids = [ext["id"] for ext in extras]
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
     if op == "start" and s == None:
-        if type(arg) != "list" or len(arg) not in (2,3,4) or (len(arg) == 4 and arg[3] != "place"):
+        if type(arg) != "list" or len(arg) not in (2,3,4,5) or (len(arg) >= 4 and arg[3] != "place"):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
-        if len(arg) == 4:
+        placing = len(arg) >= 4
+        if len(arg) == 5:
+            if type(arg[4]) != "int" or arg[4] < 4 or arg[4] > 30:
+                fail("bad victory goal")
+            s["goal"] = arg[4]
+        goal = s["goal"]
+        if placing:
             begin_placement(s)
         if extras or "opening" in s:
             configure(s,extras,ids)
@@ -601,10 +613,13 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             city["setup"](s)
             check_city(s)
             check_resources(s)
-        if len(arg) == 4:
+        if placing:
             s["market"] = new_market(s)
             s["menu"] = placement_menu(s)
+        if type(s["goal"]) != "int" or s["goal"] != goal:
+            fail("changed victory goal")
         return s
+    goal = s["goal"]
     city = city_provider(s,city)
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
@@ -640,7 +655,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         moves = menu(s,ask,campaign,extras,city)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
             fail("stale or invalid choice")
-        apply_move(s,moves[arg],resolve,extras,city)
+        apply_move(s,moves[arg],resolve,extras,city,goal)
     else:
         fail("wrong phase")
     if "market" in s:
@@ -657,6 +672,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         check_city(s)
     if s["die"]:
         s["menu"] = menu(s,ask,campaign,extras,city)
+    if type(s["goal"]) != "int" or s["goal"] != goal:
+        fail("changed victory goal")
     return s
 
 def magnitude(n):
