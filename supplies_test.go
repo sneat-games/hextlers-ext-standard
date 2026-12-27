@@ -57,7 +57,7 @@ def check_fields(s,ext):
 
 def check_centre(mode,ext,iron):
     s = player(mode,ext)
-    if s["terrain"][9] != ([3,5] if iron else [-1,0]) or s["odds"][9] != (4 if iron else 0):
+    if s["terrain"][9] != ([3,7] if iron else [-1,0]) or s["odds"][9] != (6 if iron else 0):
         fail("wrong centre")
     if [sum_coords(s,axis) for axis in [0,1]] != [0,0]:
         fail("tile 9 is not central")
@@ -72,9 +72,9 @@ def check_centre(mode,ext,iron):
     if s["bank"][2] != [1,1,3,2*int(iron),1,1]:
         fail("wrong second home grant",s["bank"][2])
     # No production hook may receive a desert, even on a synthetic zero.
-    s["die"] = 5 if iron else 0
+    s["die"] = 7 if iron else 0
     produce(s,[{"produce":record}],{"produce":record})
-    if s["bank"][2] != [1,1,3,3*int(iron),1,1] or s.get("calls",[]) != ([1,1,9,9,18,18] if iron else []):
+    if s["bank"][2] != [1,1,3,3*int(iron),1,1] or s.get("calls",[]) != ([9,9] if iron else []):
         fail("wrong centre production",s["bank"],s.get("calls",[]))
 
 def sum_coords(s,axis):

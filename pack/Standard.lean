@@ -574,13 +574,13 @@ end Market
 -- specscore:formalizes feature/local-match#req:dice
 namespace Dice
 def labels (iron : Bool) : List Nat :=
-  [8,5,10, 9,11,2,6, 8,4,if iron then 5 else 0,11,3, 12,3,9,6, 4,10,5]
+  [8,5,10, 9,11,2,6, 8,4,if iron then 7 else 0,11,3, 12,3,9,6, 4,10,5]
 
 theorem productive (iron : Bool) :
     ((Supplies.starter iron).zipIdx.all fun (qty,r) =>
       let tokens := (labels iron).zipIdx.filterMap fun (n,i) =>
         if Supplies.field iron i == some r then some n else none
-      qty == 0 || (if r == 3 then tokens == [5] else tokens.eraseDups.length ≥ 2)) = true := by
+      qty == 0 || (if r == 3 then tokens == [7] else tokens.eraseDups.length ≥ 2)) = true := by
   cases iron <;> decide
 
 def faces := [1,2,3,4,5,6]
@@ -590,9 +590,11 @@ def ways (total : Nat) : Nat :=
 theorem odds :
     (List.range 11).map (fun i => ways (2+i)) = [1,2,3,4,5,6,5,4,3,2,1] := by decide
 
-theorem noSeven (iron : Bool) : 7 ∉ labels iron := by cases iron <;> decide
+theorem noSeven : 7 ∉ labels false ∧ 7 ∉ (labels false).set 9 5 := by decide
 
-theorem centre : ways ((labels false)[9]!) = 0 ∧ ways ((labels true)[9]!) = 4 := by decide
+theorem ironSeven : (labels true).count 7 = 1 ∧ (labels true)[9]! = 7 ∧ ways 7 = 6 := by decide
+
+theorem centre : ways ((labels false)[9]!) = 0 ∧ ways ((labels true)[9]!) = 6 := by decide
 
 def legal (cities : Bool) (dice : List Nat) : Bool :=
   dice.length == (if cities then 3 else 2) && dice.all (fun n => faces.contains n)
@@ -709,7 +711,8 @@ def showIslands : IO Unit := do
       let some i := target iron policy n r | throw (IO.userError "missing target")
       let fields := (List.range 19).map (Supplies.field iron)
       let fields := swapAt (if r == -1 then fields else fields.set 9 (some r.toNat)) 9 i
-      let labels := swapAt (Dice.labels (iron || r != -1)) 9 i
+      let base := if r == -1 then Dice.labels iron else (Dice.labels false).set 9 5
+      let labels := swapAt base 9 i
       let some pips := repair labels i | throw (IO.userError "unrepairable board")
       IO.println (fields.map fun k => (k.map Int.ofNat).getD (-1))
       IO.println pips
@@ -748,6 +751,31 @@ def queue (roller : Nat) (debts : List Nat) : List (List Nat) :=
     let remaining := debts[p-1]?.getD 0
     if remaining > 0 then some [p,remaining] else none
 
+-- specscore:formalizes feature/local-match#req:production
+-- Input levels describe one seat's buildings on the iron mountain.
+-- The Farm provider determines whether a farm is linked to a surviving city.
+def ironIncome (levels : List Nat) (linked : Bool) : Nat :=
+  (levels.map fun level => min level 2).sum + (if linked then 1 else 0)
+
+-- specscore:formalizes feature/local-match#req:discard
+def ironDue (before limit : Nat) (levels : List Nat) (linked : Bool) :=
+  due [before, ironIncome levels linked] limit true
+
+theorem ironBeforeDebt : ironDue 7 7 [1] false = 4 := by decide
+
+theorem farmBeforeDebt : ironDue 6 9 [2,1] false = 0 ∧ ironDue 6 9 [2,1] true = 5 := by decide
+
+def showIronSeven : IO Unit := do
+  for cities in [false,true] do
+    for level in (if cities then [2,3] else [2]) do
+      for limit in (if cities then [7,9] else [7]) do
+        for farm in [false,true] do
+          for target in [4,9] do
+            for white in Dice.faces do
+              let income := [ironIncome [level,1] farm, ironIncome [1] false]
+              let debts := [ironDue (limit-3) limit [level,1] farm, ironDue 7 7 [1] false]
+              IO.println s!"{target} {[white,7-white]} {income} {queue 2 debts}"
+
 def examples : IO Unit := do
   for limit in [7,9,11,13] do
     for alive in [false,true] do
@@ -769,6 +797,8 @@ def examples : IO Unit := do
 end Discard
 
 def main (args : List String) : IO Unit := do
+  if args == ["iron-seven"] then
+    return ← Discard.showIronSeven
   if args == ["islands"] then
     return ← Island.showIslands
   if args == ["discard"] then

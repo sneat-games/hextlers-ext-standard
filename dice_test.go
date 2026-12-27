@@ -53,7 +53,7 @@ def board(iron):
     extras = [{"id":"iron-world","setup":centre_iron}] if iron else []
     s = play(None,"start",["standard","off",2,"place"],yes,None,None,extras)
     tokens = [t[1] for t in s["terrain"]]
-    if sorted(tokens) != sorted([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12] + [5 if iron else 0]):
+    if sorted(tokens) != sorted([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12] + [7 if iron else 0]):
         fail("missing or repeated token")
     for i,face in enumerate(tokens):
         for j in range(i):
