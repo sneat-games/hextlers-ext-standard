@@ -105,6 +105,8 @@ def placed_prices():
     prices["road"] = [1,0,1,0,0,0]
     prices["settle"] = [1,0,1,0,1,1]
     prices["city"] = [0,3,0,0,2,0]
+    prices["recruit"] = [0,1,0,0,0,1]
+    prices["promote"] = [0,1,0,0,0,1]
     return prices
 
 # specscore:implements feature/local-match#req:placement
@@ -203,7 +205,7 @@ def begin_placement(s):
     s["sites"] = [[0,0,[]] for _ in s["coords"]]
     s["score"] = [0]*(n+1)
     s["roads"] = []
-    s["stock"] = [0]+[12]*n
+    s["stock"] = [0]+[15]*n
     s["dice"], s["awards"] = [],[]
     s["opening"], s["openingSite"] = 1,-1
     s["clock"], s["before"], s["cards"] = CLOCK,False,[0]*(n+1)
@@ -230,6 +232,11 @@ def place(s,m):
     if m[0] == "road":
         s["roads"].append([m[1],m[2],p])
         s["stock"][p] -= 1
+        if s["opening"] > 2*n:
+            for i,tile in enumerate(s["tiles"]):
+                resource = s["terrain"][i][0]
+                if resource >= 0 and s["openingSite"] in tile:
+                    s["bank"][p][resource] += 1
         s["openingSite"] = -1
     else:
         v = m[1]
@@ -237,11 +244,6 @@ def place(s,m):
         s["sites"][v] = [p,base,[]]
         s["score"][p] += base
         s["openingSite"] = v
-        if s["opening"] > 2*n:
-            for i,tile in enumerate(s["tiles"]):
-                resource = s["terrain"][i][0]
-                if resource >= 0 and v in tile:
-                    s["bank"][p][resource] += 1
     if s["opening"] == 4*n:
         s["opening"], s["p"], s["menu"] = 0,1,[]
     else:

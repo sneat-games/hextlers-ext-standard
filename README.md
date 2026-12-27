@@ -14,15 +14,15 @@ The [island contract](spec/features/local-match/README.md#req-island) lists the 
 
 ## Opening placement
 
-Start a player game with `[mode, combat, seatCount, "place", goal, island]`. The goal accepts whole numbers from 4 to 30. Omitting the island keeps the centre layout. Omitting both trailing arguments also uses the mode’s default goal. For example, `["expansion","off",3,"place",12]` starts a three-player Cities & Knights game to 12 points. Save the resolved `goal` with that game and use the same profile and provider revision for replay. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. All opening roads count toward your twelve pieces. You have ten spare roads after placement.
+Start a player game with `[mode, combat, seatCount, "place", goal, island]`. The goal accepts whole numbers from 4 to 30. Omitting the island keeps the centre layout. Omitting both trailing arguments also uses the mode’s default goal. For example, `["expansion","off",3,"place",12]` starts a three-player Cities & Knights game to 12 points. Save the resolved `goal` with that game and use the same profile and provider revision for replay. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. Both opening roads count toward your 15 pieces. You have 13 spare roads after placement. Lost roads stay out of supply.
 
-Start with one each of wood, brick, stone, grain and wool. Iron World adds one iron. Farm uses the same brick supply. **The first home pays nothing.** The second immediately grants one additional resource from each producing tile touching it, even for a city. The desert grants nothing. No opening action costs resources. Once everyone has placed both homes and roads, seat one rolls.
+Start with one each of wood, brick, stone, grain and wool. Iron World adds one iron. Farm uses the same brick supply. **The first home pays nothing.** Completing the road beside your second home immediately grants one additional resource from each producing tile touching that home, even for a city. The desert grants nothing. No opening action costs resources. Once everyone has placed both homes and roads, seat one rolls.
 
 The shorter `[mode, combat]` and `[mode, combat, seatCount]` forms are fixed test fixtures with one action per turn. They put one settlement and one road per seat on the board, skip placement and provide no second-site grants. The three-seat fixture is asymmetric. Seats two and three start closer to each other than to seat one.
 
 ## Building costs
 
-A road costs one wood and one brick. A settlement costs one each of wood, brick, grain and wool. Upgrade a settlement to a city for three stone and two grain. Iron World adds one iron to that upgrade and to knight recruitment. See [all costs](spec/features/local-match/README.md#req-supplies) for the provisional knight prices and other actions.
+A road costs one wood and one brick. A settlement costs one each of wood, brick, grain and wool. Upgrade a settlement to a city for three stone and two grain. Recruiting or promoting a knight costs one wool and one stone. Iron World adds one iron to city upgrades and recruitment. The promotion price stays the same. See [all costs](spec/features/local-match/README.md#req-supplies).
 
 ## Timed turns
 

@@ -199,7 +199,8 @@ def price (iron : Bool) (k : String) : List Nat :=
   | "road" => [1,0,1,0,0,0]
   | "settle" => [1,0,1,0,1,1]
   | "city" => [0,3,0,metal,2,0]
-  | "recruit" => [1,1,0,metal,0,0]
+  | "recruit" => [0,1,0,metal,0,1]
+  | "promote" => [0,1,0,0,0,1]
   | "farm" => [1,1,1,0,0,0]
   | _ => [(cost k).1,(cost k).2,0,0,0,0]
 
@@ -255,13 +256,29 @@ def siteOrder (resources : List (Option Nat)) : List Nat :=
 def incident (v : Nat) (used : List (Nat × Nat)) :=
   edges.filter fun e => (e.1 == v || e.2 == v) && !used.contains e
 
+def remainingRoads (built lost : Nat) : Nat := 15 - (built + lost)
+
+theorem roadLost (built lost : Nat) :
+    remainingRoads (built+1) lost = remainingRoads built (lost+1) := by
+  unfold remainingRoads
+  omega
+
+def openingGrant (roads : Nat) (adjacent : List Nat) :=
+  (List.range 6).map fun kind => if roads == 2 then adjacent.count kind else 0
+
+theorem openingBeforeSecondRoad (roads : Nat) (adjacent : List Nat) (h : roads < 2) :
+    openingGrant roads adjacent = [0,0,0,0,0,0] := by
+  have different : roads ≠ 2 := by omega
+  simp [openingGrant, different]
+  rfl
+
 def showPlacement : IO Unit := do
   for iron in [false,true] do
     let resources := (List.range 19).map (Supplies.field iron)
     let order := siteOrder resources
     for v in [:vertices.length] do
       let grant := openingResources resources v
-      IO.println ((List.range 6).map fun kind => grant.count kind)
+      IO.println (openingGrant 2 grant)
     for n in [2,3,4] do
       for mode in ["standard","expansion"] do
         for last in [false,true] do
@@ -271,12 +288,14 @@ def showPlacement : IO Unit := do
           for (seat,i) in (seats ++ seats.reverse).zipIdx do
             let kind := if i ≥ n ∧ mode = "expansion" then "city" else "settle"
             let options := order.filter (spaced homes)
-            IO.println s!"{2*i+1} {seat} {kind} {options}"
+            let before := if i ≥ n then 1 else 0
             let v := if last then options.getLast! else options.head!
+            let adjacent := openingResources resources v
+            IO.println s!"{2*i+1} {seat} {kind} {options} {remainingRoads before 0} {openingGrant before adjacent}"
             homes := v :: homes
             let roads := incident v used
             let pairs := roads.map fun (a,b) => [a,b]
-            IO.println s!"{2*i+2} {seat} road {pairs}"
+            IO.println s!"{2*i+2} {seat} road {pairs} {remainingRoads (before+1) 0} {openingGrant (before+1) adjacent}"
             used := (if last then roads.getLast! else roads.head!) :: used
 
 -- specscore:formalizes feature/local-match#req:city-economy

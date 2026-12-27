@@ -57,9 +57,9 @@ Apply provider overlays to the base layout first. For Random, Corner or Center, 
 
 #### REQ: placement
 
-Start player games and their replays with `[mode,combat,N,"place",goal,island]` on an empty board. The shorter forms may omit the island or both the island and goal. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of twelve pieces. Rank offered sites by number of adjacent resource tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
+Start player games and their replays with `[mode,combat,N,"place",goal,island]` on an empty board. The shorter forms may omit the island or both the island and goal. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of fifteen pieces. Rank offered sites by number of adjacent resource tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
 
-Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. The first building grants no resources. The second immediately grants one additional resource from each adjacent productive tile, even for a city. The desert counts toward neither the site ranking nor the grant. Its corners remain legal sites under the same spacing rule. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
+Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. Placing either building or the first road grants no resources. Placing the second road immediately grants one additional resource from each productive tile adjacent to the second home, even for a city. Use the recorded `openingSite` before clearing it or handing over to another player. The desert counts toward neither the site ranking nor the grant. Its corners remain legal sites under the same spacing rule. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
 
 During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll.
 
@@ -69,7 +69,7 @@ New habitations require an empty building site at least two edges from every exi
 
 #### REQ: turn
 
-After placement, cycle through the surviving seats. Each seat has twelve road pieces in total, including every road placed during the opening. Except on seven, a turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
+After placement, cycle through the surviving seats. Each seat in a placed game has fifteen road pieces in total, including both opening roads. Each lost road continues to count against the limit. The older fixed fixtures retain their supply of twelve. Except on seven, a turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
 Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
 
@@ -83,11 +83,11 @@ Use six slots for every placed resource balance and ordinary price, in storage o
 | Settlement | 1 wood, 1 brick, 1 grain and 1 wool |
 | City upgrade | 3 stone and 2 grain |
 | Metropolis | 2 wood and 4 stone, with city provider permission |
-| Recruit knight | 1 wood and 1 stone |
-| Promote knight | 2 stone |
+| Recruit knight | 1 wool and 1 stone |
+| Promote knight | 1 wool and 1 stone |
 | Farm | 1 wood, 1 stone and 1 brick, when enabled |
 
-Iron World adds one iron to the city upgrade and recruitment prices. Knight prices are provisional Hextlers rules. Require each ingredient independently. An accepted build spends the exact price once. The existing two-slot schedule remains the projection for fixed fixtures without resource overlays.
+Iron World adds one iron to the city upgrade and recruitment prices. Promotion never costs iron. Require each ingredient independently. An accepted build spends the exact price once. The existing two-slot schedule remains the projection for fixed fixtures without resource overlays.
 
 #### REQ: ports
 
@@ -197,7 +197,7 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 
 ### AC: placement
 
-**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The first home leaves the starting bank unchanged. The second immediately adds exactly one resource per touching productive tile. Compare grants at all 54 sites with and without Iron World. On the centre layout at site 18 grant two brick and, only in Iron World, one iron. Each seat starts regular play with its chosen two homes, their chosen roads and ten spare road pieces. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
+**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The starting bank stays unchanged through the second home. Placing the second road adds exactly one resource per productive tile touching that home. Compare grants at all 54 sites with and without Iron World. On the centre layout at site 18 grant two brick and, only in Iron World, one iron. Each seat starts regular play with its chosen two homes, their chosen roads and thirteen spare road pieces. Refuse a sixteenth road even when funded. Never refund a lost piece. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
 
 ### AC: spacing
 
@@ -215,7 +215,7 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 
 ### AC: supplies
 
-**Given** both presets with each combination of Farm and Iron World, **when** starting a player game, **then** compare all six starting slots, 19 field assignments and ordinary prices with Lean. For the centre layout verify four wood, four grain, four wool, three stone and three brick tiles, each resource on at least two different totals. Verify a single central desert with no income or callbacks, or a single iron mountain producing on five. Check exact payments and one missing unit of each required ingredient. Reject disabled iron, invalid vector widths and unaffordable builds. Exercise a regular turn spending the new prices and confirm the charged amounts.
+**Given** both presets with each combination of Farm and Iron World, **when** starting a player game, **then** compare all six starting slots, 19 field assignments and ordinary prices with Lean. For the centre layout verify four wood, four grain, four wool, three stone and three brick tiles, each resource on at least two different totals. Verify a single central desert with no income or callbacks, or a single iron mountain producing on five. Check exact payments and one missing unit of each required ingredient. Reject disabled iron, invalid vector widths and unaffordable builds. Exercise a regular turn spending the new prices and confirm the charged amounts. Recruit and promote a knight without wood, paying one wool and one stone each time and one extra iron only at recruitment in Iron World.
 
 ### AC: ports
 
