@@ -20,6 +20,7 @@ def harvest(ranks, die):
     return [1 + int(die <= 3), 1 + int(die > 3) + (ranks if die == 6 else 0)]
 
 # specscore:implements feature/local-match#req:roster
+# specscore:implements feature/local-match#req:victory
 def winner(turn, scores, goal):
     seats = len(scores)-1
     living = [p for p in range(1,seats+1) if scores[p] > 0]
@@ -562,7 +563,9 @@ def apply_ordinary(s, m, resolve, extras):
         if "opening" in s and k in MANEUVERS:
             s["maneuvered"] = True
 
-def apply_move(s, m, resolve, extras, city=None):
+def apply_move(s, m, resolve, extras, city=None, goal=None):
+    if goal == None:
+        goal = s["goal"]
     if m[0] == "improve":
         city["apply"](s,m)
     elif m[0] != "wait":
@@ -574,6 +577,8 @@ def apply_move(s, m, resolve, extras, city=None):
     for seat in eliminated(before,s["score"]):
         eliminate(s,seat)
     ended = m[0] == "wait" or "opening" not in s
+    if type(s["goal"]) != "int" or s["goal"] != goal:
+        fail("changed victory goal")
     s["won"] = turn_outcome(s["turn"],s["score"],ended,s["goal"])
     s["menu"] = []
     if ended or s["won"]:
@@ -650,7 +655,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         moves = menu(s,ask,campaign,extras,city)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
             fail("stale or invalid choice")
-        apply_move(s,moves[arg],resolve,extras,city)
+        apply_move(s,moves[arg],resolve,extras,city,goal)
     else:
         fail("wrong phase")
     if "market" in s:

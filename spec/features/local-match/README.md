@@ -40,7 +40,7 @@ Accept an integer N of two through four seats. A start without a seat count reta
 
 Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island within the road and turn limits.
 
-Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. A score at least equal to the target or being the last survivor ends the game immediately after an action. At the end of turn 24 × N the sole highest score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
+Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. A score at least equal to the target or being the last survivor ends the game immediately after an action. Otherwise stop at the end of turn 24 × N. At any ending the sole highest living score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
 
 #### REQ: placement
 

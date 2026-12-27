@@ -41,7 +41,6 @@ def harvest (wood ore ranks die : Nat) : Nat × Nat :=
   (wood + 1 + (if die ≤ 3 then 1 else 0),
    ore + 1 + (if die > 3 then 1 else 0) + (if die = 6 then ranks else 0))
 
--- specscore:formalizes feature/local-match#req:roster
 -- specscore:formalizes feature/local-match#req:victory
 def victoryGoal (expansion : Bool) (requested : Option Nat) : Option Nat :=
   match requested with
@@ -57,6 +56,8 @@ theorem goalBounds (expansion : Bool) (requested : Option Nat) (goal : Nat)
     omega
 
 -- Lean uses one entry per seat. Starlark reserves a leading zero for vacancy.
+-- specscore:formalizes feature/local-match#req:roster
+-- specscore:formalizes feature/local-match#req:victory
 def winner (turn : Nat) (scores : List Nat) (goal : Nat) : Nat :=
   let high := scores.foldl max 0
   let alive := scores.filter (· > 0)

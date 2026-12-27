@@ -114,6 +114,11 @@ func TestRejectInvalidGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	const fixture = mockCity + turnHelpers + `
+def edit_during_action(s,m):
+    s["goal"] = 30
+def edited_action():
+    s = opened()
+    apply_move(s,["improve"],None,[],{"apply":edit_during_action})
 def edit_setup(s):
     init_city(s)
     s["goal"] = 4
@@ -142,6 +147,7 @@ def bad_provider(starting):
 	reject(`play(None,"start",["standard","off",2,"skip",10],yes,None,None)`, "bad start")
 	reject(`play(None,"start",["standard","off",2,"place",10,10],yes,None,None)`, "bad start")
 	reject(`command(opened(),"goal",10)`, "wrong phase")
+	reject("edited_action()", "changed victory goal")
 	reject("bad_provider(True)", "changed victory goal")
 	reject("bad_provider(False)", "changed victory goal")
 }
