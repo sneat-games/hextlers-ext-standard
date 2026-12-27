@@ -114,6 +114,43 @@ def base_terrain(placed=False):
     # Single-die terrain is confined to the fixed, non-placement fixtures.
     return [[i%2,1+min(i,18-i)%6] for i in range(19)]
 
+# specscore:implements feature/local-match#req:island
+TIPS = [0,2,7,11,16,18]
+
+def island_choice(choice,iron):
+    if type(choice) != "list" or len(choice) != 3:
+        fail("bad start island")
+    policy, ordinal, resource = choice
+    if type(policy) != "string" or type(ordinal) != "int" or type(resource) != "int":
+        fail("bad start island")
+    if resource == -1:
+        if policy == "random" and 0 <= ordinal and ordinal < 19:
+            return ordinal,-1
+        if policy == "corner" and 0 <= ordinal and ordinal < len(TIPS):
+            return TIPS[ordinal],-1
+        if policy == "center" and ordinal == 0:
+            return 9,-1
+    elif policy == "replace" and ordinal == 0 and not iron and resource in (0,1,2,4,5):
+        return 9,resource
+    fail("bad start island")
+
+# First legal pair in index order, excluding the chosen tile. Lean finds
+# these pairs by search. The runtime can look them up without a board scan.
+DESERT_REPAIRS = {3:(0,9),4:(0,9),10:(0,4),11:(0,9),16:(0,9)}
+IRON_REPAIRS = {0:(1,2),2:(0,1),3:(0,9),4:(1,10),5:(0,1),10:(0,4),
+                11:(0,9),14:(3,18),15:(6,18),16:(0,9),17:(8,18)}
+
+def arrange_island(s,target,resource):
+    terrain = s["terrain"]
+    if resource != -1:
+        terrain[9] = [resource,5]
+    terrain[9],terrain[target] = terrain[target],terrain[9]
+    repairs = IRON_REPAIRS if s["iron"] else DESERT_REPAIRS
+    if target in repairs:
+        a,b = repairs[target]
+        terrain[a][1],terrain[b][1] = terrain[b][1],terrain[a][1]
+    s["odds"] = [6-magnitude(7-pip) if pip else 0 for _,pip in terrain]
+
 # specscore:implements feature/local-match#req:timing
 CLOCK = {"pre":5, "turn":60, "bonus":10}
 
@@ -281,8 +318,6 @@ def configure(s, extras, ids):
                 s["terrain"][i] = [resource,5]
             else:
                 s["terrain"][i][0] = resource
-    if placed:
-        s["odds"] = [6-magnitude(7-pip) if pip else 0 for _,pip in s["terrain"]]
     check_resources(s)
 
 def check_resources(s):
@@ -671,19 +706,22 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
     if op == "start" and s == None:
-        if type(arg) != "list" or len(arg) not in (2,3,4,5) or (len(arg) >= 4 and arg[3] != "place"):
+        if type(arg) != "list" or len(arg) not in (2,3,4,5,6) or (len(arg) >= 4 and arg[3] != "place"):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
-        if len(arg) == 5:
+        if len(arg) >= 5:
             if type(arg[4]) != "int" or arg[4] < 4 or arg[4] > 30:
                 fail("bad victory goal")
             s["goal"] = arg[4]
         goal = s["goal"]
         if placing:
+            target,resource = island_choice(arg[5],"iron-world" in ids) if len(arg) == 6 else (9,-1)
             begin_placement(s)
         if extras or "opening" in s:
             configure(s,extras,ids)
+        if placing:
+            arrange_island(s,target,resource)
         city = city_provider(s,city)
         if city != None:
             city["setup"](s)

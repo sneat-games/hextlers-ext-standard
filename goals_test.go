@@ -157,6 +157,7 @@ def bad_provider(starting):
 // standard CLI prints only the three proofs named in its manifest.
 // specscore:verifies feature/local-match#ac:victory
 // specscore:verifies feature/local-match#ac:discard
+// specscore:verifies feature/local-match#ac:island
 func TestVictoryProofs(t *testing.T) {
 	source, err := os.ReadFile("pack/Standard.lean")
 	if err != nil {
@@ -168,6 +169,8 @@ func TestVictoryProofs(t *testing.T) {
 #print axioms boundedEnd
 #print axioms Discard.safe
 #print axioms Discard.half
+#print axioms Island.noIronReplacement
+#print axioms Island.randomRange
 `
 	command := exec.Command("lean", "-DwarningAsError=true", "--stdin")
 	command.Stdin = strings.NewReader(string(source) + checks)
@@ -179,7 +182,9 @@ func TestVictoryProofs(t *testing.T) {
 'terminalReason' depends on axioms: [propext, Classical.choice, Quot.sound]
 'boundedEnd' depends on axioms: [propext, Quot.sound]
 'Discard.safe' depends on axioms: [propext]
-'Discard.half' depends on axioms: [propext, Quot.sound]`
+'Discard.half' depends on axioms: [propext, Quot.sound]
+'Island.noIronReplacement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Island.randomRange' depends on axioms: [propext, Classical.choice, Quot.sound]`
 	if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 		t.Fatalf("Unexpected goal proof dependencies:\n%s", out)
 	}

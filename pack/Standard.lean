@@ -636,6 +636,69 @@ def showRolls : IO Unit := do
 
 end Dice
 
+-- specscore:formalizes feature/local-match#req:island
+namespace Island
+
+def tips := [0,2,7,11,16,18]
+def resources : List Int := [0,1,2,4,5]
+
+-- The host supplies the committed ordinal. Negative indices never wrap.
+def target (iron : Bool) (policy : String) (ordinal resource : Int) : Option Nat :=
+  if ordinal < 0 then none
+  else if policy == "replace" then
+    if !iron && ordinal == 0 && resources.contains resource then some 9 else none
+  else if resource != -1 then none
+  else if policy == "center" && ordinal == 0 then some 9
+  else if policy == "corner" then tips[ordinal.toNat]?
+  else if policy == "random" && ordinal < 19 then some ordinal.toNat
+  else none
+
+theorem noIronReplacement (n r : Int) : target true "replace" n r = none := by
+  simp [target]
+
+theorem randomRange (n : Int) (lo : 0 ≤ n) (hi : n < 19) :
+    target false "random" n (-1) = some n.toNat := by
+  simp [target, Int.not_lt.mpr lo, hi]
+
+def swapAt [Inhabited α] (xs : List α) (a b : Nat) :=
+  (xs.set a xs[b]!).set b xs[a]!
+
+-- Recover neighbours geometrically, independently of the Starlark table.
+def pairs := (List.range 19).flatMap fun i =>
+  ((List.range 19).filter (i < ·)).map fun j => (i,j)
+
+def neighbors := pairs.filter fun (i,j) =>
+  (tiles[i]!.filter (tiles[j]!.contains ·)).length == 2
+
+def safe (labels : List Nat) := neighbors.all fun (a,b) =>
+  let x := labels[a]!
+  let y := labels[b]!
+  x != y && !([6,8].contains x && [6,8].contains y)
+
+def repair (labels : List Nat) (pinned : Nat) : Option (List Nat) :=
+  if safe labels then some labels else
+  pairs.findSome? fun (a,b) =>
+    let candidate := swapAt labels a b
+    if a != pinned && b != pinned && safe candidate then some candidate else none
+
+def showIslands : IO Unit := do
+  for iron in [false,true] do
+    let choices := (List.range 19).map (fun i => ("random",i,(-1 : Int))) ++
+                   (List.range 6).map (fun i => ("corner",i,-1)) ++ [("center",0,-1)] ++
+                   (if iron then [] else resources.map (fun r => ("replace",0,r)))
+    for (policy,n,r) in choices do
+      let some i := target iron policy n r | throw (IO.userError "missing target")
+      let fields := (List.range 19).map (Supplies.field iron)
+      let fields := swapAt (if r == -1 then fields else fields.set 9 (some r.toNat)) 9 i
+      let labels := swapAt (Dice.labels (iron || r != -1)) 9 i
+      let some pips := repair labels i | throw (IO.userError "unrepairable board")
+      IO.println (fields.map fun k => (k.map Int.ofNat).getD (-1))
+      IO.println pips
+      IO.println (pips.map Dice.ways)
+      IO.println (siteOrder fields)
+
+end Island
+
 -- specscore:formalizes feature/local-match#req:discard
 namespace Discard
 
@@ -687,6 +750,8 @@ def examples : IO Unit := do
 end Discard
 
 def main (args : List String) : IO Unit := do
+  if args == ["islands"] then
+    return ← Island.showIslands
   if args == ["discard"] then
     return ← Discard.examples
   if args == ["goals"] then
