@@ -36,11 +36,15 @@ Enumerate terrain by increasing axial row `r`, then column `q`, where `max(|q|, 
 
 Accept an integer N of two through four seats. A start without a seat count retains two seats. The three-player fixed test fixture is asymmetric, with seats two and three closer together than to seat one. Start with seat one and cycle in seat order. Losing the last habitation eliminates a player. Clear their remaining knights and farms, remove their roads as lost without refunds, and skip their subsequent turns. Other seats keep their property.
 
-The first player to seven points or last remaining player wins. At the end of turn 24 × N the sole highest score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
+#### REQ: victory
+
+Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island within the road and turn limits.
+
+Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. A score at least equal to the target or being the last survivor ends the game immediately after an action. At the end of turn 24 × N the sole highest score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
 
 #### REQ: placement
 
-Start player games and their replays with `[mode,combat,N,"place"]` on an empty board. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of twelve pieces. Rank offered sites by number of adjacent tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
+Start player games and their replays with `[mode,combat,N,"place",goal]` or the four-argument default form `[mode,combat,N,"place"]` on an empty board. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of twelve pieces. Rank offered sites by number of adjacent tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
 
 Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. The first building grants no resources. The second immediately grants one additional unit of each touching tile’s resource, once per tile, even for a city. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
 
@@ -112,7 +116,7 @@ Only a bank exchange or confirmed deal transfers cards, invokes the selected res
 
 In player matches placement is untimed. A fresh roll starts a 60-second turn. Each successful post-roll action that continues play adds ten seconds to the current deadline. Award nothing for a preview, invalid input, placement, pre-roll action, roll or End turn. The host measures elapsed time and binds commands to the current phase. The pack exposes the clock policy in seconds and processes timeouts as choice zero. Both regular and pre-roll menus must begin with a free `["wait"]`. Fail closed if a provider blocks or charges for this choice.
 
-Each post-roll action resolves once and immediately checks seven points and last survivor. Otherwise keep the seat and dice, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
+Each post-roll action resolves once and immediately checks the chosen victory goal and last survivor. Otherwise keep the seat and dice, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
 
 #### REQ: timber
 
@@ -177,6 +181,12 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 ### AC: roster
 
 **Given** two, three or four seats, **when** playing a match, **then** Lean and Starlark agree on the opening, next live seat and outcomes. Reject counts outside that range. Pass-only games draw at 48, 72 and 96 turns respectively. Test seats three and four winning, elimination while others continue, and clearing only the eliminated seat’s property. A 5–3–3 finish goes to seat one. A 5–5–3 finish draws.
+
+### AC: victory
+
+**Given** each mode, **when** a player game starts with the fifth argument omitted, **then** the target is 10 in Standard and 13 in Cities & Knights. Check every integer from 0 through 31 and reject nonintegers and malformed profiles. Verify that every accepted goal starts normal placement and remains fixed through play. Reject attempted edits at setup and on a roll.
+
+**Given** each accepted target and two to four players, **when** the leading score is one below, equal to or one above the target, **then** Lean and Starlark agree on play continuing, winner or draw. Include single survivors, tied leaders, ordinary actions and the final End turn. Verify a city upgrade at both defaults and custom targets via the menu.
 
 ### AC: supplies
 

@@ -81,7 +81,7 @@ func TestKernel(t *testing.T) {
 			got = call("harvest", starlark.MakeInt(a), starlark.MakeInt(b))
 		default:
 			fmt.Sscan(row, &a, &b, &c, &d)
-			got = call("winner", starlark.MakeInt(a), starlark.NewList([]starlark.Value{starlark.MakeInt(0), starlark.MakeInt(b), starlark.MakeInt(c)}))
+			got = call("winner", starlark.MakeInt(a), starlark.NewList([]starlark.Value{starlark.MakeInt(0), starlark.MakeInt(b), starlark.MakeInt(c)}), starlark.MakeInt(10))
 			if got.String() != fmt.Sprint(d) {
 				t.Fatal(row, got)
 			}
@@ -550,10 +550,10 @@ def run():
             if [a,b] not in s["edges"] or owner not in [s["sites"][a][0],s["sites"][b][0]]:
                 fail("bad road")
         for mask in range(1,limit):
-            scores = [0]+[[0,1,5,7][(mask//f)%4] for f in [1,4,16,64][:n]]
+            scores = [0]+[[0,1,5,10][(mask//f)%4] for f in [1,4,16,64][:n]]
             after = [next_seat(scores,p) for p in range(1,n+1)]
             removed = eliminated(s["score"],scores)
-            out.append("%s %d %d %s %s" % (scores[1:],winner(24*n-1,scores),winner(24*n,scores),after,removed))
+            out.append("%s %d %d %s %s" % (scores[1:],winner(24*n-1,scores,10),winner(24*n,scores,10),after,removed))
         for turn in range(1,24*n+1):
             p = 1+(turn-1)%n
             if s["p"] != p or s["turn"] != turn:
@@ -591,10 +591,10 @@ def removal():
         apply_move(s,["wait"],None,[])
         if s["won"] != n:
             fail("last survivor")
-    if winner(72,[0,5,3,3]) != 1 or winner(72,[0,5,5,3]) != 4:
+    if winner(72,[0,5,3,3],10) != 1 or winner(72,[0,5,5,3],10) != 4:
         fail("only highest ties draw")
-    if winner(5,[0,1,3,7]) != 3 or winner(7,[0,2,2,1,7]) != 4:
-        fail("first to seven")
+    if winner(5,[0,1,3,10],10) != 3 or winner(7,[0,2,2,1,13],13) != 4:
+        fail("first to selected goal")
     s = start("standard","off",4)
     s["sites"][17] = [3,0,[[9,1]]]
     if ["road",12,17] in candidates(s,yes,None) or ["settle",17] in candidates(s,yes,None):
@@ -928,12 +928,12 @@ def model_rows():
             for recruited in [False,True]:
                 out.append("true" if maneuver_allowed(kind,moved,recruited) else "false")
     for n in [2,3,4]:
-        for high in [1,5,7]:
+        for high in [1,5,10]:
             for other in [0,1,5]:
                 scores = [0,high]+[other]*(n-1)
                 for turn in [1,24*n]:
                     for ended in [False,True]:
-                        out.append(str(turn_outcome(turn,scores,ended)))
+                        out.append(str(turn_outcome(turn,scores,ended,10)))
     return out
 
 def play_card():
@@ -1006,7 +1006,7 @@ def finish():
     command(s,"step",0)
     if s["won"] != 3 or s["turn"] != 48 or s["menu"] or s["die"]:
         fail("final comparison")
-    s = opened()
+    s = opened(7)
     s["sites"][0] = [1,3,[]]
     s["bank"][1][4] += 1
     command(s,"roll",[4,1,6])
@@ -1059,8 +1059,9 @@ def exchange(s):
     command(s,"market",["offer",rev,give,take,[peer]])
     command(s,"market",["reply",rev+1,peer,give,take])
     command(s,"market",["accept",rev+2,peer])
-def opened():
-    s = play(None,"start",["expansion","on",2,"place"],yes,campaign,resolve,[],provider())
+def opened(goal=None):
+    args = ["expansion","on",2,"place"] + ([] if goal == None else [goal])
+    s = play(None,"start",args,yes,campaign,resolve,[],provider())
     for i in range(8):
         if s["die"] or s["before"] or s["turn"] != 1:
             fail("placement consumed turn time")
