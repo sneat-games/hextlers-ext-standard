@@ -66,6 +66,9 @@ def check_centre(mode,ext,iron):
         do(s,ext,["settle",v])
         do(s,ext,s["menu"][0])
     do(s,ext,["city" if mode == "expansion" else "settle",18])
+    if s["bank"][2] != [1,1,1,int(iron),1,1]:
+        fail("premature second home grant")
+    do(s,ext,s["menu"][0])
     if s["bank"][2] != [1,1,3,2*int(iron),1,1]:
         fail("wrong second home grant",s["bank"][2])
     # No production hook may receive a desert, even on a synthetic zero.
@@ -109,6 +112,29 @@ def build(s,ext,iron):
             fail("wrong debit",move)
     if s["bank"][1] != [0]*6 or s["sites"][12][:2] != [1,2]:
         fail("unspent supplies or missing city",s["bank"][1])
+    city = provider() if s["mode"] == "expansion" else None
+    if city != None:
+        # A recruit and a promotion use no wood. Only recruitment spends iron.
+        s["bank"][1] = [0,2,0,int(iron),0,2]
+        s["menu"] = menu(s,yes,None,ext,city)
+        do(s,ext,["recruit",22])
+        if s["bank"][1] != [0,1,0,0,0,1]:
+            fail("wrong knight recruitment price")
+        do(s,ext,["promote",22,1])
+        if s["bank"][1] != [0]*6 or s["sites"][22][2] != [[1,2]]:
+            fail("wrong promotion price")
+    # Two opening roads and one regular road have been used.
+    s["bank"][1] = [14,0,14,0,0,0]
+    s["menu"] = menu(s,yes,None,ext,city)
+    if s["stock"][1] != 12:
+        fail("wrong remaining roads")
+    for _ in range(12):
+        do(s,ext,[m for m in s["menu"] if m[0] == "road"][0])
+    if s["stock"][1] or any([m[0] == "road" for m in s["menu"]]):
+        fail("sixteenth road offered")
+    eliminate(s,1)
+    if s["lost"][1] != 15 or s["stock"][1] != 0:
+        fail("lost roads refunded")
 
 def price_rows(mode):
     rows = []
@@ -167,6 +193,7 @@ def bad_price(s):
 `
 
 // specscore:verifies feature/local-match#ac:supplies
+// specscore:verifies feature/local-match#ac:placement
 func TestPlacedSupplies(t *testing.T) {
 	for _, mode := range []string{"standard", "expansion"} {
 		t.Run(mode, func(t *testing.T) {

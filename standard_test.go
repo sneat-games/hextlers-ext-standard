@@ -662,7 +662,7 @@ def setup(s):
 def check_opening(mode,n,extras,last):
     city = provider()
     s = play(None,"start",[mode,"off",n,"place"],yes,None,None,extras,city)
-    if s["roads"] or any(s["score"]) or s["stock"] != [0]+[12]*n:
+    if s["roads"] or any(s["score"]) or s["stock"] != [0]+[15]*n:
         fail("occupied island")
     out = []
     expected = [bank[:] for bank in s["bank"]]
@@ -681,16 +681,18 @@ def check_opening(mode,n,extras,last):
             options = [m[1:] for m in choices]
             if any([s["openingSite"] not in edge for edge in options]):
                 fail("unrelated edge")
+            if i > 2*n:
+                for j,tile in enumerate(s["tiles"]):
+                    if s["openingSite"] in tile and s["terrain"][j][0] >= 0:
+                        expected[p][s["terrain"][j][0]] += 1
         else:
             options = [m[1] for m in choices]
             if s["openingSite"] != -1:
                 fail("unfinished road")
-            if i > 2*n:
-                for j,tile in enumerate(s["tiles"]):
-                    if options[index] in tile and s["terrain"][j][0] >= 0:
-                        expected[p][s["terrain"][j][0]] += 1
-        out.append("%d %d %s %s" % (i,p,kind,options))
+        before = s["bank"][p][:]
         play(s,"step",index,yes,None,None,extras,city)
+        grant = [amount-before[k] for k,amount in enumerate(s["bank"][p])]
+        out.append("%d %d %s %s %d %s" % (i,p,kind,options,s["stock"][p],grant))
         if kind == "road":
             if s["roads"][-1] != selected[1:]+[p]:
                 fail("wrong chosen road")
@@ -700,7 +702,7 @@ def check_opening(mode,n,extras,last):
             fail("wrong grant or unexpected payment")
     if s["opening"] or s["p"] != 1 or s["menu"] or s["turn"] != 1 or s["openingSite"] != -1:
         fail("unfinished setup")
-    if len(s["roads"]) != 2*n or s["stock"] != [0]+[10]*n or s["score"] != [0]+[3 if mode=="expansion" else 2]*n:
+    if len(s["roads"]) != 2*n or s["stock"] != [0]+[13]*n or s["score"] != [0]+[3 if mode=="expansion" else 2]*n:
         fail("wrong stock or scores")
     for p in range(1,n+1):
         if len([r for r in s["roads"] if r[2] == p]) != 2:
@@ -737,10 +739,14 @@ def run():
         base = play(None,"start",["standard","off",2,"place"],yes,None,None,extras)
         for v in range(len(base["sites"])):
             s = dict(base)
-            s["opening"],s["sites"],s["score"] = 5,base["sites"][:],base["score"][:]
+            s["opening"],s["p"],s["sites"],s["score"] = 5,2,base["sites"][:],base["score"][:]
+            s["stock"],s["roads"] = base["stock"][:],[]
             s["bank"] = [[],[0]*6,[0]*6]
             place(s,["settle",v])
-            out.append(str(s["bank"][1]))
+            if any(s["bank"][2]):
+                fail("grant before second road")
+            place(s,s["menu"][0])
+            out.append(str(s["bank"][2]))
         for n in [2,3,4]:
             for mode in ["standard","expansion"]:
                 for last in [False,True]:
@@ -989,7 +995,7 @@ def play_card():
 
 def maneuvers():
     s = opened()
-    s["bank"][1] = [8,8,1,0,1,1]
+    s["bank"][1] = [8,8,1,0,1,2]
     command(s,"roll",[4,1,6])
     recruit = [m for m in s["menu"] if m[0] == "recruit"][0]
     select(s,recruit)

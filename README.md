@@ -2,21 +2,27 @@
 
 Two to four players race to 10 points in Standard or 13 in Cities & Knights. The host can choose a different target before play. The [match contract](spec/features/local-match/README.md) covers both presets. The Cities & Knights module provides development primitives including cities in Standard. The expansion adds knights, commodities and improvement tracks that unlock metropolises. Conquestor enables armies in either mode.
 
-The island has 19 terrain hexagons. Four forests, four pastures, four grain fields, three hills and three stone mountains surround an unnumbered desert. Iron World replaces the desert with one iron mountain numbered five. Build settlements and cities on the 54 intersections where tile edges meet. Roads follow those edges, with 72 possible segments. Keep at least two road segments between habitations during placement and regular play.
+The island has 19 terrain hexagons. The base island has four forests, four pastures, four grain fields, three hills, three stone mountains and an unnumbered desert. Iron World replaces the desert with one iron mountain numbered five. Build settlements and cities on the 54 intersections where tile edges meet. Roads follow those edges, with 72 possible segments. Keep at least two road segments between habitations during placement and regular play.
 
 The [script](pack/standard.star) exports the manifest action and its companion play function. Call play on a private copy of reachable state with a Boolean lookup for resolved development and duel actions and the selected Conquestor campaign and resolver if enabled. On each roll collect income once or resolve a seven. Play any number of legal actions until victory, End turn or timeout. Roads can reach opponents but cannot extend through their sites. A knight can occupy a bare road end before settling it.
 
+## Island choice
+
+New games default to Random. The host commits the settings and supplies an ordinal. For example, `["standard","off",4,"place",10,["corner",1,-1]]` puts the desert or iron mountain on tile 2. Random uses one of all 19 tiles. Corner uses one of the six tips. Center fixes the special tile in the middle. Replaced with adds a productive field in the middle on five, with stone as the suggested resource. Replacement excludes Iron World.
+
+The [island contract](spec/features/local-match/README.md#req-island) lists the accepted values and how to reproduce a layout. Run `lean --run pack/Standard.lean islands` to see terrain, tokens, odds and opening site order for every choice.
+
 ## Opening placement
 
-Start a player game with `[mode, combat, seatCount, "place", goal]`. The last argument accepts whole numbers from 4 to 30. Omit it for the mode default. For example, `["expansion","off",3,"place",12]` starts a three-player Cities & Knights game to 12 points. Save the resolved `goal` with that game and use the same profile and provider revision for replay. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. All opening roads count toward your twelve pieces. You have ten spare roads after placement.
+Start a player game with `[mode, combat, seatCount, "place", goal, island]`. The goal accepts whole numbers from 4 to 30. Omitting the island keeps the centre layout. Omitting both trailing arguments also uses the mode’s default goal. For example, `["expansion","off",3,"place",12]` starts a three-player Cities & Knights game to 12 points. Save the resolved `goal` with that game and use the same profile and provider revision for replay. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. Both opening roads count toward your 15 pieces. You have 13 spare roads after placement. Lost roads stay out of supply.
 
-Start with one each of wood, brick, stone, grain and wool. Iron World adds one iron. Farm uses the same brick supply. **The first home pays nothing.** The second immediately grants one additional resource from each producing tile touching it, even for a city. The desert grants nothing. No opening action costs resources. Once everyone has placed both homes and roads, seat one rolls.
+Start with one each of wood, brick, stone, grain and wool. Iron World adds one iron. Farm uses the same brick supply. **The first home pays nothing.** Completing the road beside your second home immediately grants one additional resource from each producing tile touching that home, even for a city. The desert grants nothing. No opening action costs resources. Once everyone has placed both homes and roads, seat one rolls.
 
 The shorter `[mode, combat]` and `[mode, combat, seatCount]` forms are fixed test fixtures with one action per turn. They put one settlement and one road per seat on the board, skip placement and provide no second-site grants. The three-seat fixture is asymmetric. Seats two and three start closer to each other than to seat one.
 
 ## Building costs
 
-A road costs one wood and one brick. A settlement costs one each of wood, brick, grain and wool. Upgrade a settlement to a city for three stone and two grain. Iron World adds one iron to that upgrade and to knight recruitment. See [all costs](spec/features/local-match/README.md#req-supplies) for the provisional knight prices and other actions.
+A road costs one wood and one brick. A settlement costs one each of wood, brick, grain and wool. Upgrade a settlement to a city for three stone and two grain. Recruiting or promoting a knight costs one wool and one stone. Iron World adds one iron to city upgrades and recruitment. The promotion price stays the same. See [all costs](spec/features/local-match/README.md#req-supplies).
 
 ## Timed turns
 
@@ -46,7 +52,7 @@ Each matching tile pays **every adjacent building**. A settlement gives one reso
 
 [Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own prices, eligibility checks and effects. Fixed fixtures retain their previous overlays, harvest and one credit per owner when using a terrain overlay.
 
-Standard pack revision 11 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Player games store six resource slots in wood, stone, brick, iron, grain and wool order. The iron slot stays zero when disabled.
+Standard pack revision 12 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Player games store six resource slots in wood, stone, brick, iron, grain and wool order. The iron slot stays zero when disabled.
 
 ## Trade
 
