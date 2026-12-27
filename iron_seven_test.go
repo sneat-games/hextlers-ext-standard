@@ -182,9 +182,12 @@ func TestIronSevenMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const early = "            if s[\"iron\"]:\n                produce(s,extras,city)\n"
-	const debt = "            set_limits(s,city)\n            seven(s)\n"
+	const early = "        if s[\"iron\"]:\n            produce(s,extras,city)\n"
+	const debt = "        set_limits(s,city)\n        seven(s)\n"
 	broken := strings.Replace(string(source), early+debt, debt+early, 1)
+	if broken == string(source) {
+		t.Fatal("could not mutate production and debt order")
+	}
 	th := &starlark.Thread{Name: "late-iron"}
 	rules, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "late.star", broken, nil)
 	if err != nil {

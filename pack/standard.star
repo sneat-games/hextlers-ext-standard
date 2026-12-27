@@ -188,15 +188,18 @@ MANEUVERS = ("move","attack","capture","defeat")
 def maneuver_allowed(kind,maneuvered,recruited):
     return kind not in MANEUVERS or (not maneuvered and not recruited)
 
-def rotate(s):
+def rotate(s, city=None):
     s["p"] = next_seat(s["score"],s["p"])
     s["turn"] += 1
     if "opening" in s:
         s["maneuvered"], s["recruited"] = False,False
         p = s["p"]
-        s["before"] = public_window(s["cards"][p])
-        if s["before"]:
-            s["menu"] = before_menu(s["cards"][p],s["bank"][p][0])
+        if "progressActor" in s:
+            begin_progress_turn(s,city)
+        else:
+            s["before"] = public_window(s["cards"][p])
+            if s["before"]:
+                s["menu"] = before_menu(s["cards"][p],s["bank"][p][0])
 
 def begin_placement(s):
     n = len(s["score"])-1
@@ -370,6 +373,55 @@ def improvement(m):
             type(m[1]) == "int" and m[1] in (0,1,2) and
             type(m[2]) == "int" and m[2] >= 1 and m[2] <= 5)
 
+# specscore:implements feature/local-match#req:progress-turn
+def progress_orders(orders):
+    if type(orders) != "list" or len(orders) != 3:
+        fail("invalid progress orders")
+    for order in orders:
+        if (type(order) != "list" or len(order) != 18 or
+            any([type(i) != "int" for i in order]) or sorted(order) != list(range(18))):
+            fail("invalid progress order")
+    return [order[:] for order in orders]
+
+def begin_progress_turn(s,city):
+    s["progressActor"] = s["p"]
+    city["progress"](s,"begin",None)
+    if s["before"] != True or s.get("progressPhase") or s["p"] != s["progressActor"]:
+        fail("invalid progress turn")
+    safe_menu(s["menu"])
+
+def check_progress(s):
+    cards = s.get("cards")
+    phase = s.get("progressPhase")
+    bounds = s.get("progressRandom",[])
+    if type(s.get("progress")) != "dict" or type(phase) != "string":
+        fail("invalid progress state")
+    if (type(cards) != "list" or len(cards) != len(s["score"]) or cards[0] != 0 or
+        any([type(n) != "int" or n < 0 or n > 54 for n in cards])):
+        fail("invalid progress counts")
+    if (type(bounds) != "list" or len(bounds) > 4 or
+        any([type(n) != "int" or n <= 0 for n in bounds]) or (bounds and not phase)):
+        fail("invalid progress random bounds")
+    if phase:
+        p, moves = s["p"], s.get("menu")
+        if (type(p) != "int" or p <= 0 or p >= len(cards) or not s["score"][p] or
+            type(moves) != "list" or not moves or
+            any([type(m) != "list" or not m or type(m[0]) != "string" for m in moves])):
+            fail("invalid progress response")
+
+def progress_step(s,arg,city):
+    bounds = s.get("progressRandom",[])
+    samples = []
+    if bounds:
+        if type(arg) != "list" or len(arg) != 2 or type(arg[1]) != "list" or len(arg[1]) != len(bounds):
+            fail("invalid progress samples")
+        arg,samples = arg
+        if any([type(n) != "int" or n < 0 or n >= bounds[i] for i,n in enumerate(samples)]):
+            fail("invalid progress sample")
+    if type(arg) != "int" or arg < 0 or arg >= len(s["menu"]):
+        fail("stale or invalid progress choice")
+    city["progress"](s,"step",[s["menu"][arg][:],samples[:]])
+
 # specscore:implements feature/local-match#req:timber
 def award_cards(s,city,red,event):
     p, seats, before = s["p"], len(s["score"])-1, s["cards"][:]
@@ -389,6 +441,10 @@ def award_cards(s,city,red,event):
     if awards != granted:
         fail("wrong awards")
 
+def valid_dice(arg,expected):
+    return (type(arg) == "list" and len(arg) == expected and
+            all([type(face) == "int" and face >= 1 and face <= 6 for face in arg]))
+
 # specscore:implements feature/local-match#req:dice
 def roll(s,arg,city):
     if "opening" not in s:
@@ -397,19 +453,34 @@ def roll(s,arg,city):
         s["die"] = arg
         return arg
     expected = 3 if city != None else 2
-    if (type(arg) != "list" or len(arg) != expected or
-        any([type(face) != "int" or face < 1 or face > 6 for face in arg])):
+    if not valid_dice(arg,expected):
         fail("invalid dice")
-    white, red = arg[:2]
-    s["dice"], s["die"], s["awards"] = arg[:], white+red, []
-    if city != None:
-        award_cards(s,city,red,arg[2])
+    progress = "progressActor" in s
+    if progress:
+        dice = city["progress"](s,"dice",arg[:])
+        if not valid_dice(dice,expected) or dice[2] != arg[2]:
+            fail("invalid progress dice")
+    else:
+        dice = arg
+    white, red = dice[:2]
+    s["dice"], s["die"], s["awards"] = dice[:], white+red, []
+    if progress:
+        s["progressRoller"] = s["p"]
+        city["progress"](s,"roll",dice[:])
+    elif city != None:
+        award_cards(s,city,red,dice[2])
     return white
 
 # specscore:implements feature/local-match#req:production
 def produce(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
         if resource >= 0 and pip == s["die"]:
+            if "progressActor" in s:
+                blocked = city["progress"](s,"block",i)
+                if type(blocked) != "bool":
+                    fail("invalid production block")
+                if blocked:
+                    continue
             if "opening" in s:
                 for v in s["tiles"][i]:
                     seat, level, _ = s["sites"][v]
@@ -431,17 +502,17 @@ def affordable(bank, price):
     return len(bank) == len(price) and all([n <= bank[i] for i,n in enumerate(price)])
 
 # specscore:implements feature/local-match#req:ports
-def new_market(s):
+def new_market(s,city=None):
     iron = s["iron"]
     kinds = [0,2,1,4,5] + ([3] if iron else []) + ([6,7,8] if "goods" in s else [])
     # Clockwise, with disjoint endpoints. A disabled specialty becomes generic.
     ports = [[6,10,0],[15,20,4],[32,37,-1],[46,50,5],[49,53,2],
              [43,47,1],[16,21,-1],[0,4,3 if iron else -1]]
     market = {"rev":0,"ports":ports,"kinds":kinds,"used":[],"sent":0,"offer":None}
-    market["rates"] = port_rates(s,market)
+    market["rates"] = port_rates(s,market,city)
     return market
 
-def port_rates(s,market):
+def port_rates(s,market,city=None):
     controlled = {}
     for a,b,kind in market["ports"]:
         for i in [a,b]:
@@ -452,6 +523,13 @@ def port_rates(s,market):
     rates = [0]*CARDS
     for kind in market["kinds"]:
         rates[kind] = 2 if kind in controlled else regular
+    if s.get("progressActor",0):
+        adjusted = city["progress"](s,"rates",rates[:])
+        if (type(adjusted) != "list" or len(adjusted) != len(rates) or
+            any([type(n) != "int" or not (n >= 2 and n <= rates[i] if rates[i] else n == 0)
+                 for i,n in enumerate(adjusted)])):
+            fail("invalid progress rates")
+        return adjusted
     return rates
 
 # specscore:implements feature/local-match#req:market
@@ -556,7 +634,7 @@ def trade(s,arg,extras,city):
             market["sent"] += 1
             market["offer"] = {"give":give[:],"take":take[:],"peers":peers[:],"replies":{}}
             return
-        if not bank_price(port_rates(s,market),give,take):
+        if not bank_price(port_rates(s,market,city),give,take):
             fail("wrong bank price")
     else:
         if offer == None:
@@ -604,18 +682,22 @@ def menu(s, ask, campaign, extras, city=None):
         options.extend(ext["offers"](s))
     if any([m[0] == "improve" for m in options]):
         fail("improvement outside city offers")
-    if any([m[0] in ("wall","discard") for m in options]):
+    if any([m[0] in ("wall","discard","activate") or m[0].startswith("progress-") for m in options]):
         fail("reserved offer")
     if any([m[0] == "trade" for m in options]):
         fail("trades require market commands")
     if city != None:
-        tracks, vertices = {},{}
+        tracks, vertices, activations = {},{},{}
         for m in city["offers"](s):
             if improvement(m) and m[1] not in tracks:
                 tracks[m[1]] = True
             elif (type(m) == "list" and len(m) == 2 and m[0] == "wall" and
                   type(m[1]) == "int" and m[1] >= 0 and m[1] < len(s["sites"]) and m[1] not in vertices):
                 vertices[m[1]] = True
+            elif ("progressActor" in s and type(m) == "list" and len(m) == 3 and m[0] == "activate" and
+                  type(m[1]) == "int" and m[1] >= 0 and m[1] < len(s["sites"]) and
+                  type(m[2]) == "int" and m[2] > 0 and (m[1],m[2]) not in activations):
+                activations[(m[1],m[2])] = True
             else:
                 fail("invalid city offer")
             options.append(m)
@@ -628,25 +710,46 @@ def menu(s, ask, campaign, extras, city=None):
             permits.append(city["permit"](s,m[:]))
         if any([type(p) != "bool" for p in permits]):
             fail("invalid permit")
-        if m[0] in ("improve","wall"):
+        if m[0] in ("improve","wall","activate"):
             if all(permits):
                 moves.append(m)
             continue
         if not maneuver_allowed(m[0],s.get("maneuvered",False),s.get("recruited",False)):
             continue
-        price = s["cost"][m[0]]
+        price = action_price(s,m,city)
         if m[0] == "wait" and any(price):
             fail("wait must be free")
         funded = "funded" if affordable(bank,price) else "short"
         clear = "clear" if all(permits) else "blocked"
         if propose(s["mode"],s["combat"],farm,m[0],clear,funded) == "allowed":
             moves.append(m)
+    if "progressActor" in s:
+        cards = city["progress"](s,"choices",None)
+        if type(cards) != "list":
+            fail("invalid progress choices")
+        known = {}
+        for m in cards:
+            if (type(m) != "list" or len(m) != 2 or m[0] != "progress-play" or
+                type(m[1]) != "string" or not m[1] or m[1] in known):
+                fail("invalid progress choice")
+            known[m[1]] = True
+            moves.append(m)
     return safe_menu(moves)
 
-def apply_ordinary(s, m, resolve, extras):
+def action_price(s,m,city):
+    price = s["cost"][m[0]]
+    if m[0] == "city" and "progressActor" in s:
+        discount = city["progress"](s,"price",[m[:],price[:]])
+        if (type(discount) != "list" or len(discount) != len(price) or
+            any([type(n) != "int" or n < 0 or n > price[i] for i,n in enumerate(discount)])):
+            fail("invalid progress price")
+        return discount
+    return price
+
+def apply_ordinary(s, m, resolve, extras, city=None):
     k, p, sites = m[0], s["p"], s["sites"]
     bank = s["bank"][p]
-    for i,n in enumerate(s["cost"][k]):
+    for i,n in enumerate(action_price(s,m,city)):
         bank[i] -= n
     if k == "road":
         s["stock"][p] -= 1
@@ -675,19 +778,35 @@ def apply_ordinary(s, m, resolve, extras):
 def apply_move(s, m, resolve, extras, city=None, goal=None):
     if goal == None:
         goal = s["goal"]
-    if m[0] in ("improve","wall"):
+    if m[0] in ("improve","wall","activate"):
         city["apply"](s,m)
     elif m[0] != "wait":
-        apply_ordinary(s,m,resolve,extras)
+        apply_ordinary(s,m,resolve,extras,city)
         if city != None:
             city["reconcile"](s)
+    if m[0] != "wait" and "progressActor" in s:
+        city["progress"](s,"applied",m[:])
+    refresh_scores(s,city)
+    finish_move(s,city,m[0] == "wait" or "opening" not in s,goal)
+
+def refresh_scores(s,city):
     before = s["score"]
     s["score"] = [0]*len(before)
     for owner,base,_ in s["sites"]:
         s["score"][owner] += base
+    progress = "progressActor" in s
     for seat in eliminated(before,s["score"]):
         eliminate(s,seat)
-    ended = m[0] == "wait" or "opening" not in s
+        if progress:
+            city["progress"](s,"finish",seat)
+    if progress:
+        board = s["score"][:]
+        city["progress"](s,"score",None)
+        if (type(s["score"]) != "list" or len(s["score"]) != len(board) or s["score"][0] != 0 or
+            any([type(n) != "int" or n < board[p] or (n and not board[p]) for p,n in enumerate(s["score"])])):
+            fail("invalid progress score")
+
+def finish_move(s,city,ended,goal):
     if type(s["goal"]) != "int" or s["goal"] != goal:
         fail("changed victory goal")
     s["won"] = turn_outcome(s["turn"],s["score"],ended,s["goal"])
@@ -697,7 +816,63 @@ def apply_move(s, m, resolve, extras, city=None, goal=None):
         if "opening" in s:
             s["dice"], s["awards"] = [],[]
         if not s["won"]:
-            rotate(s)
+            rotate(s,city)
+
+def after_production_discard(s,city):
+    if "progressActor" in s:
+        city["progress"](s,"seven",None)
+        if not s["progressPhase"] and s["p"] != s["progressActor"]:
+            fail("progress did not restore turn")
+
+def after_roll(s,white,extras,city):
+    p = s["p"]
+    if s["die"] == 7:
+        # Count debts once, after the event and any iron income.
+        if s["iron"]:
+            produce(s,extras,city)
+        set_limits(s,city)
+        seven(s)
+        if not s["discard"]:
+            after_production_discard(s,city)
+    else:
+        ranks = 0
+        for owner,_,army in s["sites"]:
+            if owner == p:
+                for _,rank in army:
+                    ranks += rank
+        for i,n in enumerate(harvest(ranks,white)):
+            s["bank"][p][i] += n
+        if "terrain" in s:
+            produce(s,extras,city)
+
+def advance_progress(s,extras,city,goal):
+    if s["die"]:
+        city["reconcile"](s)
+        for ext in extras:
+            if "reconcile" in ext:
+                ext["reconcile"](s)
+    # Reveal points and board changes now. Wait for every queued decision
+    # before adjudicating victory or paying production.
+    refresh_scores(s,city)
+    if s["progressPhase"]:
+        return
+    if s["p"] != s["progressActor"]:
+        fail("progress did not restore turn")
+    if s["progressRoller"]:
+        s["progressRoller"] = 0
+        finish_move(s,city,False,goal)
+        if not s["won"]:
+            after_roll(s,s["dice"][0],extras,city)
+    elif s["progressEnd"]:
+        city["progress"](s,"end",None)
+        if not s["progressPhase"]:
+            s["progressEnd"] = False
+            finish_move(s,city,True,goal)
+    elif not s["before"]:
+        if s["die"]:
+            finish_move(s,city,False,goal)
+        else:
+            s["menu"] = []
 
 # specscore:implements feature/local-match#req:victory
 # Backend contract: pass only a private mutable copy, commit only on success.
@@ -706,7 +881,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
     if op == "start" and s == None:
-        if type(arg) != "list" or len(arg) not in (2,3,4,5,6) or (len(arg) >= 4 and arg[3] != "place"):
+        if type(arg) != "list" or len(arg) not in (2,3,4,5,6,7) or (len(arg) >= 4 and arg[3] != "place"):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
@@ -715,8 +890,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
                 fail("bad victory goal")
             s["goal"] = arg[4]
         goal = s["goal"]
+        progress = len(arg) == 7
+        if progress and s["mode"] != "expansion":
+            fail("progress requires placed expansion")
         if placing:
-            target,resource = island_choice(arg[5],"iron-world" in ids) if len(arg) == 6 else (9,-1)
+            target,resource = island_choice(arg[5],"iron-world" in ids) if len(arg) >= 6 else (9,-1)
             begin_placement(s)
         if extras or "opening" in s:
             configure(s,extras,ids)
@@ -727,8 +905,15 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             city["setup"](s)
             check_city(s)
             check_resources(s)
+        if progress:
+            if type(city.get("progress")) != "function":
+                fail("missing progress provider")
+            s["progressActor"],s["progressRoller"],s["progressEnd"] = 0,0,False
+            s["progressPhase"] = ""
+            city["progress"](s,"init",progress_orders(arg[6]))
+            check_progress(s)
         if placing:
-            s["market"] = new_market(s)
+            s["market"] = new_market(s,city)
             s["roller"],s["discard"],s["queue"] = 0,0,[]
             set_limits(s,city)
             s["menu"] = placement_menu(s)
@@ -737,15 +922,26 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         return s
     goal = s["goal"]
     city = city_provider(s,city)
+    progress = "progressActor" in s
+    if progress and (city == None or type(city.get("progress")) != "function"):
+        fail("missing progress provider")
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
-    if s["won"] or (op not in ("market","roll") and type(arg) != "int"):
+    if s["won"] or (op not in ("market","roll") and type(arg) != "int" and
+        not (progress and s["progressPhase"] and op == "step")):
         fail("invalid command")
     before_turn = s["turn"]
-    if s.get("discard",0):
+    if progress and s["progressPhase"]:
+        if op != "step":
+            fail("progress response required")
+        progress_step(s,arg,city)
+        advance_progress(s,extras,city,goal)
+    elif s.get("discard",0):
         if op != "step":
             fail("discard required")
         discard_one(s,arg)
+        if not s["discard"]:
+            after_production_discard(s,city)
     elif op == "market":
         trade(s,arg,extras,city)
     elif s.get("opening",0):
@@ -755,35 +951,35 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         if choices != s["menu"] or arg < 0 or arg >= len(choices):
             fail("stale or invalid placement")
         place(s,choices[arg])
+        if progress and not s["opening"]:
+            begin_progress_turn(s,city)
     elif s.get("before",False):
         if op != "step":
             fail("pre-roll choice required")
-        decide_before(s,arg)
-    elif op == "roll" and not s["die"]:
-        p = s["p"]
-        white = roll(s,arg,city)
-        if s["die"] == 7:
-            # The event precedes iron income. Count the resulting hands
-            # once, before the first seat can discard a newly earned card.
-            if s["iron"]:
-                produce(s,extras,city)
-            set_limits(s,city)
-            seven(s)
+        if progress:
+            progress_step(s,arg,city)
+            advance_progress(s,extras,city,goal)
         else:
-            ranks = 0
-            for owner,_,army in s["sites"]:
-                if owner == p:
-                    for _,rank in army:
-                        ranks += rank
-            for i,n in enumerate(harvest(ranks,white)):
-                s["bank"][p][i] += n
-            if "terrain" in s:
-                produce(s,extras,city)
+            decide_before(s,arg)
+    elif op == "roll" and not s["die"]:
+        white = roll(s,arg,city)
+        if progress:
+            advance_progress(s,extras,city,goal)
+        else:
+            after_roll(s,white,extras,city)
     elif op == "step" and s["die"]:
         moves = menu(s,ask,campaign,extras,city)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
             fail("stale or invalid choice")
-        apply_move(s,moves[arg],resolve,extras,city,goal)
+        m = moves[arg]
+        if progress and m[0] == "progress-play":
+            progress_step(s,arg,city)
+            advance_progress(s,extras,city,goal)
+        elif progress and m[0] == "wait":
+            s["progressEnd"] = True
+            advance_progress(s,extras,city,goal)
+        else:
+            apply_move(s,m,resolve,extras,city,goal)
     else:
         fail("wrong phase")
     if "market" in s:
@@ -794,12 +990,14 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             market["offer"] = None
             if before_turn != s["turn"]:
                 market["used"], market["sent"] = [],0
-            market["rates"] = port_rates(s,market)
+            market["rates"] = port_rates(s,market,city)
     if extras or city != None or "market" in s:
         check_resources(s)
     if city != None:
         check_city(s)
-    if s["die"]:
+    if progress:
+        check_progress(s)
+    if s["die"] and not (progress and s["progressPhase"]):
         s["menu"] = menu(s,ask,campaign,extras,city)
     if type(s["goal"]) != "int" or s["goal"] != goal:
         fail("changed victory goal")
