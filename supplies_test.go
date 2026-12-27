@@ -143,13 +143,17 @@ def damaged(key,vector):
     command(s,"step",0)
 def bad_overlay(s):
     return {1:3}
+def bad_legacy_resource(s):
+    return {1:4}
+def legacy(ext):
+    return play(None,"start",["standard","off",2],yes,None,None,ext)
 def old_farm(s):
     return {i:2 for i in [4,5,7,11,13,14]}
 def old_iron(s):
     return {i:3 for i in [3,6,12,15]}
 def check_legacy():
     ext = [resource("farm",old_farm),resource("iron-world",old_iron)]
-    s = play(None,"start",["standard","off",2],yes,None,None,ext)
+    s = legacy(ext)
     if "odds" in s:
         fail("fixed fixture given two-dice odds")
     for i,(resource_id,pip) in enumerate(s["terrain"]):
@@ -188,13 +192,14 @@ func TestInvalidSupplies(t *testing.T) {
 		{`damaged("bank",[1,1,1,0,1,-1])`, "invalid resource vector"},
 		{`damaged("city",[0,3,0,1,2,0])`, "invalid resource vector"},
 		{`damaged("settle",[1,0,1,0,True,1])`, "invalid resource vector"},
-		{`player("standard",[resource("farm",bad_overlay)])`, "invalid resource"},
+		{`player("standard",[resource("farm",bad_overlay)])`, "invalid resource overlay"},
+		{`legacy([resource("farm",bad_legacy_resource)])`, "invalid resource"},
 		{`player("standard",[resource("farm",old_farm)])`, "invalid resource overlay"},
 		{`player("standard",[resource("iron-world",old_iron)])`, "invalid resource overlay"},
 		{`player("standard",[resource("farm",bad_price)])`, "invalid resource vector"},
 	} {
 		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "reject.star", tc.script, f)
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err == nil || !strings.HasSuffix(err.Error(), tc.want) {
 			t.Fatalf("%s: %v", tc.script, err)
 		}
 	}
