@@ -168,7 +168,7 @@ def live():
         fail("wrong initial port")
     for _ in range(7):
         command(s,"step",0)
-    command(s,"roll",[1,6])
+    command(s,"roll",[1,4])
     if ["trade"] in s["menu"] or s["market"]["rev"] != 9:
         fail("old menu or stale revision")
     return s
@@ -179,7 +179,7 @@ def exchange_bank():
     s = live()
     before = s["bank"][1][:]
     command(s,"market",["bank",9,wood(2),stone])
-    if s["bank"][1] != [before[0]-2,before[1]+1]+before[2:] or s["p"] != 1 or s["die"] != 7:
+    if s["bank"][1] != [before[0]-2,before[1]+1]+before[2:] or s["p"] != 1 or s["die"] != 5:
         fail("wrong bank effect")
     if s["menu"] != menu(s,yes,campaign,[]):
         fail("menu was not refreshed")
@@ -238,7 +238,7 @@ def expiry():
     command(s,"step",0)
     if s["market"]["offer"] != None or s["market"]["sent"]:
         fail("end turn must clear offer")
-    command(s,"roll",[1,6])
+    command(s,"roll",[1,4])
     play(s,"step",s["menu"].index(["attack"]),yes,campaign,siege)
     if s["market"]["rates"][0] == 2:
         fail("bare knight took port")

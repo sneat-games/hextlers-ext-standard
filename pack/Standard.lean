@@ -609,7 +609,7 @@ def showRolls : IO Unit := do
           let resolved := (result cities dice).getD []
           let total := resolved[1]!
           let paid := labels.zipIdx.filterMap (fun (t,i) => if t == total then some i else none)
-          let (wood,stone) := harvest 0 0 2 resolved[0]!
+          let (wood,stone) := if total == 7 then (0,0) else harvest 0 0 2 resolved[0]!
           let income := fun (kind : Nat) =>
             (paid.filter (fun i => Supplies.field false i == kind && tiles[i]!.contains 6)).length
           let credits := [wood+income 0,stone+income 1] ++ [2,3,4,5].map income
@@ -621,7 +621,59 @@ def showRolls : IO Unit := do
 
 end Dice
 
+-- specscore:formalizes feature/local-match#req:discard
+namespace Discard
+
+def due (hand : List Nat) (limit : Nat) (alive : Bool) :=
+  if alive && hand.sum > limit then hand.sum / 2 else 0
+
+theorem safe (hand : List Nat) (limit : Nat) (alive : Bool) (h : hand.sum ≤ limit) :
+    due hand limit alive = 0 := by
+  simp [due, Nat.not_lt.mpr h]
+
+theorem half (hand : List Nat) (limit : Nat) (h : limit < hand.sum) :
+    hand.sum - due hand limit true = (hand.sum + 1) / 2 := by
+  simp [due, h]
+  omega
+
+def menu (hand : List Nat) : List Nat :=
+  let items := hand.zipIdx.filter fun (count,_) => count > 0
+  let before := fun a b : Nat × Nat => decide (a.1 > b.1 ∨ (a.1 = b.1 ∧ a.2 ≤ b.2))
+  (items.mergeSort before).map Prod.snd
+
+def pay (hand : List Nat) (kind : Nat) : List Nat :=
+  hand.modify kind (· - 1)
+
+def queue (roller : Nat) (debts : List Nat) : List (List Nat) :=
+  let seats := (List.range debts.length).map Nat.succ
+  let order := seats.drop (roller-1) ++ seats.take (roller-1)
+  order.filterMap fun p =>
+    let remaining := debts[p-1]?.getD 0
+    if remaining > 0 then some [p,remaining] else none
+
+def examples : IO Unit := do
+  for limit in [7,9,11,13] do
+    for alive in [false,true] do
+      for count in [:20] do
+        IO.println (due [count] limit alive)
+  for wood in [:4] do
+    for iron in [:4] do
+      for cloth in [:4] do
+        let hand := [wood,0,0,iron,0,0,0,0,cloth]
+        let choices := menu hand
+        let after := choices.map (pay hand)
+        IO.println s!"{choices} {after}"
+  for n in [2,3,4] do
+    for roller in [1:n+1] do
+      for mask in [:2^n] do
+        let debts := (List.range n).map fun i => if mask / 2^i % 2 = 1 then 4+i else 0
+        IO.println (queue roller debts)
+
+end Discard
+
 def main (args : List String) : IO Unit := do
+  if args == ["discard"] then
+    return ← Discard.examples
   if args == ["goals"] then
     return ← showGoals
   if args == ["supplies"] then

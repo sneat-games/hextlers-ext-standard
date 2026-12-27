@@ -51,6 +51,7 @@ def finish(mode, tail, goal):
             s["sites"][i] = [1,1,[]]
         s["score"] = [0,score,1]
         s["bank"][1] = [0,3,0,0,2,0]
+        s["bank"][2] = [0]*6
         command(s,"roll",[1,6] + ([6] if mode == "expansion" else []))
         select(s,["city",0])
         if s["goal"] != goal or s["score"][1] != score+1 or s["won"] != int(score+1 == goal):
@@ -155,6 +156,7 @@ def bad_provider(starting):
 // Audit independently of the executable comparison rows. The kernel's
 // standard CLI prints only the three proofs named in its manifest.
 // specscore:verifies feature/local-match#ac:victory
+// specscore:verifies feature/local-match#ac:discard
 func TestVictoryProofs(t *testing.T) {
 	source, err := os.ReadFile("pack/Standard.lean")
 	if err != nil {
@@ -164,6 +166,8 @@ func TestVictoryProofs(t *testing.T) {
 #print axioms goalBounds
 #print axioms terminalReason
 #print axioms boundedEnd
+#print axioms Discard.safe
+#print axioms Discard.half
 `
 	command := exec.Command("lean", "-DwarningAsError=true", "--stdin")
 	command.Stdin = strings.NewReader(string(source) + checks)
@@ -173,7 +177,9 @@ func TestVictoryProofs(t *testing.T) {
 	}
 	const want = `'goalBounds' depends on axioms: [propext, Classical.choice, Quot.sound]
 'terminalReason' depends on axioms: [propext, Classical.choice, Quot.sound]
-'boundedEnd' depends on axioms: [propext, Quot.sound]`
+'boundedEnd' depends on axioms: [propext, Quot.sound]
+'Discard.safe' depends on axioms: [propext]
+'Discard.half' depends on axioms: [propext, Quot.sound]`
 	if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 		t.Fatalf("Unexpected goal proof dependencies:\n%s", out)
 	}

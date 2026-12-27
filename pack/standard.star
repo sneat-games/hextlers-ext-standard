@@ -293,12 +293,19 @@ def uses_city(mode, placed):
 def city_provider(s, city):
     if not uses_city(s["mode"],"opening" in s):
         return None
-    hooks = ["setup","produce","offers","permit","apply","event"]
+    hooks = ["setup","produce","offers","permit","apply","event","limit","reconcile"]
     if type(city) != "dict" or any([type(city.get(h)) != "function" for h in hooks]):
         fail("missing city provider")
     return city
 
 def check_city(s):
+    walls = s.get("walls")
+    if type(walls) != "list" or len(walls) != len(s["sites"]):
+        fail("invalid walls")
+    for i,owner in enumerate(walls):
+        if (type(owner) != "int" or owner < 0 or owner >= len(s["score"]) or
+            (owner and (s["sites"][i][0] != owner or s["sites"][i][1] not in (2,3)))):
+            fail("invalid wall owner")
     for key in ["goods","levels"]:
         rows = s.get(key)
         if type(rows) != "list" or len(rows) != len(s["score"]) or rows[0] != []:
@@ -420,6 +427,55 @@ def bank_price(rates,give,take):
 def wallet(s,p):
     return s["bank"][p] + (s["goods"][p] if "goods" in s else [0]*3)
 
+# specscore:implements feature/local-match#req:discard
+def set_limits(s,city):
+    limits = [7 if city == None else city["limit"](s,p) for p in range(1,len(s["score"]))]
+    if any([type(n) != "int" or n < 0 for n in limits]):
+        fail("invalid hand limit")
+    s["limits"] = [0]+limits
+
+def due(hand, limit, alive):
+    total = 0
+    for n in hand:
+        total += n
+    return total//2 if alive and total > limit else 0
+
+def discard_menu(hand):
+    # Index zero is always a safe timeout choice. Reprice the largest
+    # pile after each card, with lowest resource ID breaking ties.
+    return [["discard",k] for _,k in sorted([(-n,k) for k,n in enumerate(hand) if n])]
+
+def respond(s):
+    if s["queue"]:
+        s["p"],s["discard"] = s["queue"].pop(0)
+    else:
+        s["p"],s["roller"],s["discard"] = s["roller"],0,0
+
+def seven(s):
+    # Freeze all debts once, before the first choice can shrink a hand.
+    roller, n = s["p"],len(s["score"])-1
+    s["roller"],s["queue"] = roller,[]
+    for i in range(n):
+        p = (roller+i-1)%n + 1
+        count = due(wallet(s,p),s["limits"][p],s["score"][p] > 0)
+        if count:
+            s["queue"].append([p,count])
+    respond(s)
+
+def discard_one(s,index):
+    p = s["p"]
+    moves = discard_menu(wallet(s,p))
+    if moves != s["menu"] or index < 0 or index >= len(moves):
+        fail("stale or invalid discard")
+    k = moves[index][1]
+    if k < RESOURCES:
+        s["bank"][p][k] -= 1
+    else:
+        s["goods"][p][k-RESOURCES] -= 1
+    s["discard"] -= 1
+    if not s["discard"]:
+        respond(s)
+
 def transfer(s,p,give,take):
     updated = [n-give[i]+take[i] for i,n in enumerate(wallet(s,p))]
     s["bank"][p] = updated[:RESOURCES]
@@ -495,20 +551,28 @@ def trade(s,arg,extras,city):
     market["offer"] = None
 
 def menu(s, ask, campaign, extras, city=None):
+    if s.get("discard",0):
+        return discard_menu(wallet(s,s["p"]))
     bank = s["bank"][s["p"]]
     options = candidates(s,ask,campaign)
     for ext in extras:
         options.extend(ext["offers"](s))
     if any([m[0] == "improve" for m in options]):
         fail("improvement outside city offers")
+    if any([m[0] in ("wall","discard") for m in options]):
+        fail("reserved offer")
     if any([m[0] == "trade" for m in options]):
         fail("trades require market commands")
     if city != None:
-        tracks = {}
+        tracks, vertices = {},{}
         for m in city["offers"](s):
-            if not improvement(m) or m[1] in tracks:
+            if improvement(m) and m[1] not in tracks:
+                tracks[m[1]] = True
+            elif (type(m) == "list" and len(m) == 2 and m[0] == "wall" and
+                  type(m[1]) == "int" and m[1] >= 0 and m[1] < len(s["sites"]) and m[1] not in vertices):
+                vertices[m[1]] = True
+            else:
                 fail("invalid city offer")
-            tracks[m[1]] = True
             options.append(m)
     moves = []
     farm = "on" if s.get("farm",False) else "off"
@@ -519,7 +583,7 @@ def menu(s, ask, campaign, extras, city=None):
             permits.append(city["permit"](s,m[:]))
         if any([type(p) != "bool" for p in permits]):
             fail("invalid permit")
-        if m[0] == "improve":
+        if m[0] in ("improve","wall"):
             if all(permits):
                 moves.append(m)
             continue
@@ -566,10 +630,12 @@ def apply_ordinary(s, m, resolve, extras):
 def apply_move(s, m, resolve, extras, city=None, goal=None):
     if goal == None:
         goal = s["goal"]
-    if m[0] == "improve":
+    if m[0] in ("improve","wall"):
         city["apply"](s,m)
     elif m[0] != "wait":
         apply_ordinary(s,m,resolve,extras)
+        if city != None:
+            city["reconcile"](s)
     before = s["score"]
     s["score"] = [0]*len(before)
     for owner,base,_ in s["sites"]:
@@ -615,6 +681,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             check_resources(s)
         if placing:
             s["market"] = new_market(s)
+            s["roller"],s["discard"],s["queue"] = 0,0,[]
+            set_limits(s,city)
             s["menu"] = placement_menu(s)
         if type(s["goal"]) != "int" or s["goal"] != goal:
             fail("changed victory goal")
@@ -626,7 +694,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     if s["won"] or (op not in ("market","roll") and type(arg) != "int"):
         fail("invalid command")
     before_turn = s["turn"]
-    if op == "market":
+    if s.get("discard",0):
+        if op != "step":
+            fail("discard required")
+        discard_one(s,arg)
+    elif op == "market":
         trade(s,arg,extras,city)
     elif s.get("opening",0):
         if op != "step":
@@ -642,15 +714,19 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     elif op == "roll" and not s["die"]:
         p = s["p"]
         white = roll(s,arg,city)
-        ranks = 0
-        for owner,_,army in s["sites"]:
-            if owner == p:
-                for _,rank in army:
-                    ranks += rank
-        for i,n in enumerate(harvest(ranks,white)):
-            s["bank"][p][i] += n
-        if "terrain" in s:
-            produce(s,extras,city)
+        if s["die"] == 7:
+            set_limits(s,city)
+            seven(s)
+        else:
+            ranks = 0
+            for owner,_,army in s["sites"]:
+                if owner == p:
+                    for _,rank in army:
+                        ranks += rank
+            for i,n in enumerate(harvest(ranks,white)):
+                s["bank"][p][i] += n
+            if "terrain" in s:
+                produce(s,extras,city)
     elif op == "step" and s["die"]:
         moves = menu(s,ask,campaign,extras,city)
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
@@ -659,6 +735,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     else:
         fail("wrong phase")
     if "market" in s:
+        set_limits(s,city)
         market = s["market"]
         market["rev"] += 1
         if op != "market":
