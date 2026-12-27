@@ -796,7 +796,93 @@ def examples : IO Unit := do
 
 end Discard
 
+-- specscore:formalizes feature/local-match#req:progress-turn
+namespace ProgressTurn
+
+inductive Phase where
+  | before | roll | event | discard | robber | action | endResponse
+  deriving DecidableEq
+
+def phaseName : Phase → String
+  | .before => "before"
+  | .roll => "roll"
+  | .event => "event"
+  | .discard => "discard"
+  | .robber => "robber"
+  | .action => "action"
+  | .endResponse => "end"
+
+def openTurn (_eligible : Bool) : Phase := .before
+
+def afterDebt (robbery : Bool) : Phase := if robbery then .robber else .action
+
+def afterEvent (seven owes robbery : Bool) : Phase :=
+  if !seven then .action else if owes then .discard else afterDebt robbery
+
+def afterRoll (pending seven owes robbery : Bool) : Phase :=
+  if pending then .event else afterEvent seven owes robbery
+
+def afterEnd (overCap : Bool) : Phase := if overCap then .endResponse else .before
+
+def afterCap : Phase := .before
+
+def actionable (p : Phase) : Bool := p == .action
+
+def effective (chosen : Option (Nat × Nat)) (white red event : Nat) : Nat × Nat × Nat :=
+  match chosen with
+  | none => (white, red, event)
+  | some (w, r) => (w, r, event)
+
+theorem beforeIsPublic (a b : Bool) : openTurn a = openTurn b := rfl
+
+theorem eventFirst (seven owes robbery : Bool) :
+    afterRoll true seven owes robbery = .event := rfl
+
+theorem discardBeforeRobbery : afterEvent true true true = .discard := rfl
+
+theorem noEarlyAction :
+    !actionable .before && !actionable .roll && !actionable .event &&
+      !actionable .discard && !actionable .robber && !actionable .endResponse := by decide
+
+theorem preserveEvent (chosen : Option (Nat × Nat)) (white red event : Nat) :
+    (effective chosen white red event).2.2 = event := by
+  cases chosen with
+  | none => rfl
+  | some p => cases p; rfl
+
+theorem enforceCap : afterEnd true = .endResponse ∧ afterCap = .before := by decide
+
+def publishOutcome (pending : Bool) (scores : List Nat) (goal : Nat) : Nat :=
+  if pending then 0 else winner 0 scores goal
+
+theorem pendingHasNoWinner (scores : List Nat) (goal : Nat) :
+    publishOutcome true scores goal = 0 := rfl
+
+theorem queuedPointMayChangeWinner :
+    publishOutcome false [3,13,12] 13 = 2 ∧ publishOutcome false [3,13,13] 13 = 4 := by decide
+
+def examples : IO Unit := do
+  for pending in [false, true] do
+    for seven in [false, true] do
+      for owes in (if seven then [false, true] else [false]) do
+        for robbery in (if seven then [false, true] else [false]) do
+          let first := afterRoll pending seven owes robbery
+          let following := afterEvent seven owes robbery
+          let debt := afterDebt (seven && robbery)
+          IO.println s!"{phaseName first} {phaseName following} {phaseName debt} {phaseName .action}"
+  IO.println s!"{phaseName (openTurn false)} {phaseName .roll} {phaseName (afterEnd true)} {phaseName afterCap}"
+  for extraSeat in [[], [3]] do
+    for laterPoint in [false, true] do
+      let during := [3, 13, 12] ++ extraSeat
+      let after := [3, 13, if laterPoint then 13 else 12] ++ extraSeat
+      IO.println s!"{during} {publishOutcome true during 13}"
+      IO.println s!"{after} {publishOutcome false after 13}"
+
+end ProgressTurn
+
 def main (args : List String) : IO Unit := do
+  if args == ["progress"] then
+    return ← ProgressTurn.examples
   if args == ["iron-seven"] then
     return ← Discard.showIronSeven
   if args == ["islands"] then
