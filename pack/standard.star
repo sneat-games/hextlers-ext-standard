@@ -137,19 +137,17 @@ def island_choice(choice,iron):
     fail("bad start island")
 
 # First legal pair in index order, excluding the chosen tile. Lean finds
-# these pairs by search. The runtime can look them up without a board scan.
-DESERT_REPAIRS = {3:(0,9),4:(0,9),10:(0,4),11:(0,9),16:(0,9)}
-IRON_REPAIRS = {0:(1,2),2:(0,1),3:(0,9),4:(1,10),5:(0,1),10:(0,4),
-                11:(0,9),14:(3,18),15:(6,18),16:(0,9),17:(8,18)}
+# these pairs by search. Both the blank and the unique seven may border
+# any ordinary number, so moving either requires the same repairs.
+TOKEN_REPAIRS = {3:(0,9),4:(0,9),10:(0,4),11:(0,9),16:(0,9)}
 
 def arrange_island(s,target,resource):
     terrain = s["terrain"]
     if resource != -1:
         terrain[9] = [resource,5]
     terrain[9],terrain[target] = terrain[target],terrain[9]
-    repairs = IRON_REPAIRS if s["iron"] else DESERT_REPAIRS
-    if target in repairs:
-        a,b = repairs[target]
+    if target in TOKEN_REPAIRS:
+        a,b = TOKEN_REPAIRS[target]
         terrain[a][1],terrain[b][1] = terrain[b][1],terrain[a][1]
     s["odds"] = [6-magnitude(7-pip) if pip else 0 for _,pip in terrain]
 
@@ -317,7 +315,7 @@ def configure(s, extras, ids):
             claimed[i] = True
             if placed:
                 # Only Iron World may replace the unnumbered desert.
-                s["terrain"][i] = [resource,5]
+                s["terrain"][i] = [resource,7]
             else:
                 s["terrain"][i][0] = resource
     check_resources(s)
@@ -765,6 +763,10 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         p = s["p"]
         white = roll(s,arg,city)
         if s["die"] == 7:
+            # The event precedes iron income. Count the resulting hands
+            # once, before the first seat can discard a newly earned card.
+            if s["iron"]:
+                produce(s,extras,city)
             set_limits(s,city)
             seven(s)
         else:
