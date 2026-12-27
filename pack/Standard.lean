@@ -41,20 +41,44 @@ def harvest (wood ore ranks die : Nat) : Nat × Nat :=
   (wood + 1 + (if die ≤ 3 then 1 else 0),
    ore + 1 + (if die > 3 then 1 else 0) + (if die = 6 then ranks else 0))
 
--- specscore:formalizes feature/local-match#req:roster
+-- specscore:formalizes feature/local-match#req:victory
+def victoryGoal (expansion : Bool) (requested : Option Nat) : Option Nat :=
+  match requested with
+  | none => some (if expansion then 13 else 10)
+  | some g => if 4 ≤ g ∧ g ≤ 30 then some g else none
+
+theorem goalBounds (expansion : Bool) (requested : Option Nat) (goal : Nat)
+    (h : victoryGoal expansion requested = some goal) : 4 ≤ goal ∧ goal ≤ 30 := by
+  cases requested with
+  | none => cases expansion <;> simp [victoryGoal] at h <;> omega
+  | some g =>
+    simp [victoryGoal] at h
+    omega
+
 -- Lean uses one entry per seat. Starlark reserves a leading zero for vacancy.
-def winner (turn : Nat) (scores : List Nat) : Nat :=
+-- specscore:formalizes feature/local-match#req:roster
+-- specscore:formalizes feature/local-match#req:victory
+def winner (turn : Nat) (scores : List Nat) (goal : Nat) : Nat :=
   let high := scores.foldl max 0
   let alive := scores.filter (· > 0)
-  if turn < 24 * scores.length ∧ high < 7 ∧ alive.length > 1 then 0
+  if turn < 24 * scores.length ∧ high < goal ∧ alive.length > 1 then 0
   else
     let leaders := (List.range scores.length).filter fun i => scores[i]? == some high
     match leaders with
     | [i] => i + 1
     | _ => scores.length + 1
 
-theorem bounded (turn : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.length) :
-    winner turn scores ≠ 0 := by
+theorem terminalReason (turn goal : Nat) (scores : List Nat)
+    (h : winner turn scores goal ≠ 0) :
+    goal ≤ scores.foldl max 0 ∨ turn ≥ 24 * scores.length ∨ (scores.filter (· > 0)).length ≤ 1 := by
+  unfold winner at h
+  dsimp at h
+  split at h
+  · contradiction
+  · omega
+
+theorem bounded (turn goal : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.length) :
+    winner turn scores goal ≠ 0 := by
   unfold winner
   dsimp
   split
@@ -78,10 +102,10 @@ def showRoster : IO Unit := do
     IO.println (initialRoads.take n)
     -- Distinguish an eliminated seat, two live ranks, and the win threshold.
     for mask in [1:4^n] do
-      let scores := (List.range n).map fun i => [0,1,5,7][mask / 4^i % 4]!
+      let scores := (List.range n).map fun i => [0,1,5,10][mask / 4^i % 4]!
       let next := (List.range n).map fun i => successor scores (i+1)
       let removed := eliminated (List.replicate n 1) scores
-      IO.println s!"{scores} {winner (24*n-1) scores} {winner (24*n) scores} {next} {removed}"
+      IO.println s!"{scores} {winner (24*n-1) scores 10} {winner (24*n) scores 10} {next} {removed}"
 
 def cost (k : String) : Nat × Nat :=
   match k with
@@ -290,11 +314,23 @@ theorem bonusOnlyOnSuccess (ok done : Bool) :
 
 theorem noBonusOnExit : seconds .finish true false = 0 := by decide
 
-def outcome (turn : Nat) (scores : List Nat) (ended : Bool) : Nat :=
-  winner (if ended then turn else 0) scores
+def outcome (turn : Nat) (scores : List Nat) (ended : Bool) (goal : Nat) : Nat :=
+  winner (if ended then turn else 0) scores goal
 
-theorem boundedEnd (turn : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.length) :
-    outcome turn scores true ≠ 0 := bounded turn scores h
+theorem boundedEnd (turn goal : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.length) :
+    outcome turn scores true goal ≠ 0 := bounded turn goal scores h
+
+def showGoals : IO Unit := do
+  for expansion in [false,true] do
+    for request in [none] ++ (List.range 32).map some do
+      IO.println ((victoryGoal expansion request).getD 0)
+  for goal in [4:31] do
+    for n in [2,3,4] do
+      for high in [goal-1,goal,goal+1] do
+        for other in [0,1,high] do
+          let scores := high :: List.replicate (n-1) other
+          for ended in [false,true] do
+            IO.println (outcome (24*n) scores ended goal)
 
 -- specscore:formalizes feature/local-match#req:timber
 def timberChoice (count wood : Nat) : Nat × Bool :=
@@ -331,12 +367,12 @@ def showTurns : IO Unit := do
       for recruited in flags do
         IO.println (canAct kind moved recruited)
   for n in [2,3,4] do
-    for high in [1,5,7] do
+    for high in [1,5,10] do
       for other in [0,1,5] do
         let scores := high :: List.replicate (n-1) other
         for t in [1,24*n] do
           for ended in flags do
-            IO.println (outcome t scores ended)
+            IO.println (outcome t scores ended 10)
 
 namespace Market
 -- specscore:formalizes feature/local-match#req:ports
@@ -586,6 +622,8 @@ def showRolls : IO Unit := do
 end Dice
 
 def main (args : List String) : IO Unit := do
+  if args == ["goals"] then
+    return ← showGoals
   if args == ["supplies"] then
     return ← Supplies.showSupplies
   if args == ["dice"] then
@@ -613,7 +651,7 @@ def main (args : List String) : IO Unit := do
     for t in [1,47,48] do
       for a in [:9] do
         for b in [:9] do
-          IO.println s!"{t} {a} {b} {winner t [a,b]}"
+          IO.println s!"{t} {a} {b} {winner t [a,b] 10}"
     return
   for farm in bs do
     for exp in bs do
