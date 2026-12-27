@@ -38,8 +38,8 @@ def player(mode,ext):
     return play(None,"start",[mode,"off",2,"place"],yes,None,None,ext,provider())
 def do(s,ext,m):
     play(s,"step",s["menu"].index(m),yes,None,None,ext,provider())
-def roll_seven(s,ext):
-    dice = [1,6] + ([6] if s["mode"] == "expansion" else [])
+def roll_build(s,ext):
+    dice = [1,2] + ([6] if s["mode"] == "expansion" else [])
     play(s,"roll",dice,yes,None,None,ext,provider())
 
 def check_fields(s,ext):
@@ -61,7 +61,7 @@ def build(s,ext,iron):
         do(s,ext,["road",a,b])
     # After the white-die supplement this covers exactly three builds.
     s["bank"][1] = [0,2,2,int(iron),3,1]
-    roll_seven(s,ext)
+    roll_build(s,ext)
     for move,price in [
         (["road",12,17],[1,0,1,0,0,0]),
         (["settle",12],[1,0,1,0,1,1]),
@@ -80,7 +80,7 @@ def build(s,ext,iron):
         if s["bank"][1] != [held-price[i] for i,held in enumerate(before)]:
             fail("wrong debit",move)
     if s["bank"][1] != [0]*6 or s["sites"][12][:2] != [1,2]:
-        fail("unspent supplies or missing city")
+        fail("unspent supplies or missing city",s["bank"][1])
 
 def price_rows(mode):
     rows = []

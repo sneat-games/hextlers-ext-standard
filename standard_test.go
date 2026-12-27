@@ -614,6 +614,7 @@ def init_city(s):
     s["goods"] = [[]]+[[0,0,0] for _ in s["score"][1:]]
     s["levels"] = [[]]+[[0,0,0] for _ in s["score"][1:]]
     s["guilds"] = [0]*19
+    s["walls"] = [0]*len(s["sites"])
     s["paid"] = []
     s["events"] = []
 def city_event(s,red,event):
@@ -634,8 +635,15 @@ def city_apply(s,m):
     s["goods"][p][j] -= m[2]
     s["levels"][p][j] += 1
     s["bank"][p][0] += 9
+def city_limit(s,p):
+    return 7 + 2 * len([owner for owner in s["walls"] if owner == p])
+def reconcile(s):
+    for i,(owner,base,_) in enumerate(s["sites"]):
+        if s["walls"][i] != owner or base < 2:
+            s["walls"][i] = 0
 def provider():
     return {"setup":init_city,"produce":city_income,"offers":city_offers,
+            "limit":city_limit,"reconcile":reconcile,
             "permit":city_permit,"apply":city_apply,"event":city_event}
 `
 
@@ -957,7 +965,7 @@ def play_card():
         command(s,"step",0)
         if s["before"] or s["die"] or s["p"] != 2:
             fail("cardless player must roll without a window")
-        command(s,"roll",[4,3,6])
+        command(s,"roll",[4,1,6])
         command(s,"step",0)
         if not s["before"] or s["menu"] != [["wait"],["timber"]]:
             fail("missing choice")
@@ -1021,9 +1029,9 @@ def long_match():
     for _ in range(8):
         command(s,"step",0)
     for turn in range(1,49):
-        command(s,"roll",[1,6])
+        command(s,"roll",[1,4])
         exchange(s)
-        if s["won"] or s["turn"] != turn or s["die"] != 7:
+        if s["won"] or s["turn"] != turn or s["die"] != 5:
             fail("unexpected turn cap")
         command(s,"step",0)
     if s["won"] != 3:

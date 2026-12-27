@@ -74,6 +74,7 @@ def all_rolls():
 def handover():
     s = opened()
     dice = [2,5,2]
+    s["bank"] = [[],[0]*6,[0]*6]
     command(s,"roll",dice)
     dice[0] = 4
     if s["dice"] != [2,5,2] or s["paid"] or s["awards"] != [2] or s["cards"] != [0,0,1]:
@@ -135,7 +136,10 @@ def bad_report(cards,awards,old=0,dead=False):
 	}
 	reject := func(script, want string) {
 		t.Helper()
-		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "reject.star", script, f)
+		// Each independent command receives its own budget.
+		attempt := &starlark.Thread{Name: "reject"}
+		attempt.SetMaxExecutionSteps(4000000)
+		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, attempt, "reject.star", script, f)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v", script, err)
 		}
