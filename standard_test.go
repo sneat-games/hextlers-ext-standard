@@ -645,6 +645,8 @@ def provider():
     return {"setup":init_city,"produce":city_income,"offers":city_offers,
             "limit":city_limit,"reconcile":reconcile,
             "permit":city_permit,"apply":city_apply,"event":city_event}
+def centre_iron(s):
+    return {9:3}
 `
 
 // specscore:verifies feature/local-match#ac:placement
@@ -656,7 +658,7 @@ def yes(*args):
 def setup(s):
     # A deliberately unaffordable upgrade must not affect starting pieces.
     s["cost"]["city"][3] = 100
-    return {3:3,7:2}
+    return centre_iron(s)
 def check_opening(mode,n,extras,last):
     city = provider()
     s = play(None,"start",[mode,"off",n,"place"],yes,None,None,extras,city)
@@ -685,7 +687,7 @@ def check_opening(mode,n,extras,last):
                 fail("unfinished road")
             if i > 2*n:
                 for j,tile in enumerate(s["tiles"]):
-                    if options[index] in tile:
+                    if options[index] in tile and s["terrain"][j][0] >= 0:
                         expected[p][s["terrain"][j][0]] += 1
         out.append("%d %d %s %s" % (i,p,kind,options))
         play(s,"step",index,yes,None,None,extras,city)
@@ -712,7 +714,7 @@ def check_opening(mode,n,extras,last):
         fail("city setup in Standard")
     if not extras:
         # Roll a pip touching seat one's first home and verify the tile credit.
-        die = [s["terrain"][j][1] for j,tile in enumerate(s["tiles"]) if first in tile][0]
+        die = [s["terrain"][j][1] for j,tile in enumerate(s["tiles"]) if first in tile and s["terrain"][j][0] >= 0][0]
         white = min(6,die-1)
         expected[1][0] += 1 + int(white <= 3)
         expected[1][1] += 1 + int(white > 3)
@@ -731,6 +733,14 @@ def check_opening(mode,n,extras,last):
 def run():
     out = []
     for extras in [[],[{"id":"iron-world","setup":setup}]]:
+        # Isolate the second-home grant at every intersection.
+        base = play(None,"start",["standard","off",2,"place"],yes,None,None,extras)
+        for v in range(len(base["sites"])):
+            s = dict(base)
+            s["opening"],s["sites"],s["score"] = 5,base["sites"][:],base["score"][:]
+            s["bank"] = [[],[0]*6,[0]*6]
+            place(s,["settle",v])
+            out.append(str(s["bank"][1]))
         for n in [2,3,4]:
             for mode in ["standard","expansion"]:
                 for last in [False,True]:
@@ -747,7 +757,7 @@ def run():
     return out
 rows = run()
 `
-	compareFixture(t, "placement", fixture, 2*2*2*4*(2+3+4))
+	compareFixture(t, "placement", fixture, 2*54+2*2*2*4*(2+3+4))
 }
 
 // specscore:verifies feature/local-match#ac:city-economy
@@ -762,7 +772,7 @@ def overlay(s):
 def none(s):
     return []
 def extra(id,permit):
-    return {"id":id,"setup":overlay,"produce":noop,"offers":none,"permit":permit,"apply":noop}
+    return {"id":id,"setup":centre_iron if id=="iron-world" else overlay,"produce":noop,"offers":none,"permit":permit,"apply":noop}
 def allow_farm(s,m):
     return m != ["improve",1,1]
 def allow_iron(s,m):
