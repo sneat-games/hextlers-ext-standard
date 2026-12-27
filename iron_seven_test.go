@@ -101,6 +101,35 @@ def controls():
             if s["discard"] or s.get("paid",[]) or s["bank"] != [[],[7]+[0]*5,[0]*6]:
                 fail("non-iron seven paid income")
 
+def four_seats():
+    ext,city = packs(True,True),provider()
+    ext[0]["produce"],ext[1]["produce"] = bonus,metal
+    city.update({"event":event_first,"produce":second})
+    s = play(None,"start",["expansion","off",4,"place",12,["corner",5,-1]],yes,None,None,ext,city)
+    a,_,b,_,c,_ = s["tiles"][18]
+    s["sites"][a],s["sites"][b],s["sites"][c] = [1,1,[]],[2,2,[]],[3,2,[]]
+    s["walls"][b],s["guilds"][18] = 2,-1
+    s["farmSites"] = [-1]*19
+    s["farms"][18],s["farmSites"][18] = 3,c
+    s["score"],s["opening"],s["p"] = [0,1,2,2,0],0,3
+    # Eliminated seat four retains a large hand but has no discard debt.
+    s["bank"] = [[]]+[[n]+[0]*5 for n in [7,8,7,12]]
+    s["calls"] = []
+    play(s,"roll",[3,4,1],yes,None,None,ext,city)
+    if [hand[3] for hand in s["bank"][1:]] != [1,2,3,0] or s["limits"] != [0,7,9,7,7]:
+        fail("four-seat income or protection")
+    if [s["p"],s["discard"]] != [3,5] or s["queue"] != [[1,4],[2,5]]:
+        fail("four-seat debt order")
+    for seat,count in [(3,5),(1,4),(2,5)]:
+        for remaining in range(count,0,-1):
+            if s["p"] != seat or s["discard"] != remaining:
+                fail("wrong discard responder")
+            play(s,"step",0,yes,None,None,ext,city)
+    if s["p"] != 3 or s["discard"] or s["queue"] or s["bank"][4] != [12]+[0]*5:
+        fail("wrong restored roller or eliminated hand")
+    if s["calls"] != [["event",4],["farm",18],["iron",18],["city",18]]:
+        fail("repeated payment")
+
 def cases(cities,level,limit):
     return [sample(cities,level,limit,farm,target,white)
             for farm in [False,True] for target in [4,9] for white in range(1,7)]
@@ -128,7 +157,7 @@ func TestIronSeven(t *testing.T) {
 			}
 			fixture := ironSeven + fmt.Sprintf("rows = cases(%s)\n", profile)
 			if i == 0 {
-				fixture += "controls()\n"
+				fixture += "controls()\nfour_seats()\n"
 			}
 			got, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "seven.star", fixture, rules)
 			if err != nil {
