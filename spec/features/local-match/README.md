@@ -133,7 +133,7 @@ Each regular post-roll action resolves once and immediately checks the chosen vi
 
 #### REQ: timber
 
-Only a successful event check by the selected city provider can grant Emergency Timber. Keep at most one per seat. Before tile income, invoke `event(s,red,event)` once per expansion roll. The provider sets the card counts and lists only newly granted seats in `awards`, clockwise from the active seat. Fail closed on an invalid card count, duplicate, reordered, missing or spurious grant, grant to an eliminated seat or reduction in card count by the event. Improving a city can change eligibility on a future roll but grants no immediate card.
+Emergency Timber belongs to the placed expansion profile without decks. Only a successful event check by the selected city provider can grant it. Keep at most one per seat. Before tile income, invoke `event(s,red,event)` once per expansion roll. The provider sets the card counts and lists only newly granted seats in `awards`, clockwise from the active seat. Fail closed on an invalid card count, duplicate, reordered, missing or spurious grant, grant to an eliminated seat or reduction in card count by the event. Improving a city can change eligibility on a future roll but grants no immediate card.
 
 On rotation use only the seat’s public card count to decide whether to start a five-second window before the automatic roll. Only the acting player sees whether spending is legal. A count of one opens this window even with two or more wood. Choice zero keeps the card. With less than two wood, choice one consumes it for two wood. Reject rolls until the choice or timeout. Resolve the choice once, then roll without changing the seat or turn. No card means no window.
 
@@ -143,7 +143,7 @@ A placed match allows at most one maneuver per turn across movement, attack, cap
 
 #### REQ: dice
 
-In a placement game the host submits an audited `roll` with integer faces 1–6 in order. Standard takes `[white, red]`. Cities & Knights takes `[white, red, event]`. Reject missing, extra, scalar, noninteger and out-of-range values. Preserve the full list in `dice` and the white plus red total in `die`. Before each roll clear `awards`. Resolve the expansion event before tile income, including on seven. End turn and victory clear `dice` and `awards` to empty lists and set `die` to zero.
+In a placement game the host submits an audited `roll` with integer faces 1–6 in order. Standard takes `[white, red]`. Cities & Knights takes `[white, red, event]`. Reject missing, extra, scalar, noninteger and out-of-range values. Store the effective faces in `dice` and the effective white plus red total in `die`. Only the deck-enabled expansion can substitute the production pair as described in the progress rule. Before each roll clear `awards`. Resolve the expansion event before tile income, including on seven. End turn and victory clear `dice` and `awards` to empty lists and set `die` to zero.
 
 Number the base terrain in index order using these five rows before resolving the island choice.
 
@@ -179,11 +179,50 @@ Use the host’s selected Farm then Iron World programs, omitting disabled entri
 
 A Cities & Knights game started with placement requires the city callbacks from the selected development program throughout the game. Standard games and fixed fixtures ignore them. Initialize the city state once after resource overlays. Keep commodities separate from resources. Opening placements grant no commodities. On a regular roll invoke city production once for each matching tile after ordinary production and selected resource effects.
 
+Placed expansion starts without decks use the provider's legacy `event` callback. Use the progress interface for events in starts with decks.
+
 The city provider alone may offer `["wall", vertex]` with a unique integer vertex in bounds. Apply all ordinary provider vetoes and dispatch accepted walls through the city apply callback exactly once, without an additional ordinary debit. Call the city provider's `reconcile(s)` after ordinary actions, including siege, before reading new hand limits. Validate the vertex-indexed `walls` owner array against the surviving cities and metropolises. Wall pricing, placement rules and added protection belong to the [Cities & Knights provider](https://github.com/sneat-games/hextlers-ext-cities-and-knights).
 
 Only the city provider may offer `["improve", track, level]`, using integer track IDs 0–2 and levels 1–5. Reject malformed or duplicate offers and attempts to inject improvements from another source. Require a Boolean city permit on every regular candidate, including metropolises, and all selected resource permits on improvements. Rebuild the menu at submission. An accepted improvement invokes city apply once in place of resource debit, ordinary availability and combat resolution. Use the common scoring, victory and turn transition. The city provider owns guild assignment, prices, rewards, unlocks and progression.
 
+In a deck-enabled match, only the city provider may offer `["activate", vertex, knight]` for a knight. Require an integer vertex in bounds, a positive integer knight ID and a unique vertex and ID pair. Require each selected permit. Submit an accepted offer to the city apply callback exactly once, with activation eligibility, cost and readiness owned by that provider.
+
 Accept integer guild IDs 0–2 for commodities and −1 for resource-only production. Validate each seat’s three nonnegative integer commodity counts and three integer levels from zero through five after every operation. Validate the resource bank even with neither resource pack selected. Reject inconsistent counts or negative balances.
+
+#### REQ: progress-turn
+
+A placed expansion game may append a seventh start argument containing three independent permutations of the integers 0 through 17, in event-face order. Only the exact progress-enabled profile accepts this form. Require the selected city provider's progress hook and bind the profile at setup. Earlier start forms continue using their existing provider behavior and state shape. The authority supplies all shuffled orders and samples for replay.
+
+After the final placement and every rotation, offer an equally timed, private pre-roll choice even when the seat has no eligible card. The safe first choice skips. The provider may let the current seat select production dice before the roll. Accept and validate all three authority dice once. Any override applies only to white and red. Use the resulting pair for production and red-die eligibility and the authority's original event face for the event.
+
+Resolve the event and any progress reactions, including mandatory out-of-turn hand reduction and tied defence rewards, before crediting resources or freezing the seven discard debts. Any post-event production happens once for the original roller, with the established Iron World allowance on seven. The progress provider may inhibit production on a blocked tile. After each post-roll progress transition, call the city reconciliation hook and any selected resource provider's optional `reconcile(s)` hook before refreshing scores, resuming production or publishing a pending response. A pillaged city loses any farm connected to that city according to the Farm provider. Refresh public scores from the board and provider after each accepted event or reaction, including an off-turn scoring reveal while another decision remains. Wait until the full queue resolves and the roller is restored to adjudicate victory. A terminal event skips production and ordinary discards. An action card's effect also checks victory only after its full response queue resolves. Ordinary resource and commodity discard debts remain separate from progress hands; no market or unrelated moves while either queue is open.
+
+##### Progress provider interface
+
+The selected city's optional `progress(s, op, arg)` function governs the hidden deck and hand state, private offers and reactions, event awards, revealed points, positional consequences and temporary bonuses. Its match state uses `progress` for authority-only data, `cards` for seat-indexed public counts, `revealed` for revealed point-card IDs, and `progressPhase` for an outstanding dedicated decision. In a pending decision `p` is the responding seat, the menu belongs only to that seat, and its first entry is a safe timeout choice. A chain may require multiple decisions; each accepted step either reduces a bounded obligation or changes to its bounded successor. Reactions restore the invoking seat before ordinary play resumes. Menus that depend on private holdings are never public. Opening the pre-roll window and leaving a reaction pending must be independent of hidden eligibility for otherwise identical public situations.
+
+A normal post-roll menu adds all currently playable progress cards. A player may play several cards from the same hand and play newly drawn cards. Standard recomputes ordinary offers, costs, vetoes, bank rates and hand limits at every boundary. Removing a card from the progress hand to start its effect does not debit an ordinary resource or make an ordinary move. A card discount changes only the authorized price, and one-shot discounts are consumed only on a successful qualifying move. When ending the turn, the provider may require excess progress cards to be returned first. While awaiting those choices, keep the same turn and original active seat. Finish the turn as soon as the provider resolves them. Use the current board and revealed public points for the victory calculation. Eliminate seats by their last habitation; points cannot extend their survival.
+
+Each hook receives the mutable match state. Operations described as mutations return no consumed value. The selected provider implements the following operations for the match's pinned profile.
+
+| Operation | Argument | Result |
+| --- | --- | --- |
+| `init` | Three validated permutations | Initialize deck and hand state and public counts. |
+| `begin` | `None` | Set the pre-roll flag and menu for the active seat, with `["wait"]` first. |
+| `dice` | Raw `[white, red, event]` | Return the effective dice. Keep the event face unchanged. |
+| `roll` | Effective `[white, red, event]` | Apply the event and set any pending decision before production. |
+| `seven` | `None` | Begin any remaining seven effects after production and after ordinary hand debts clear. |
+| `choices` | `None` | Return distinct `["progress-play", cardID]` entries for the ordinary action menu. |
+| `step` | `[selectedMove, samples]` | Resolve the private choice and set or clear the pending phase. |
+| `end` | `None` | Start required hand reduction or expire turn modifiers. The caller invokes this again after any turn-end reactions complete. |
+| `score` | `None` | Add public points to the freshly rebuilt score vector for living seats only. |
+| `finish` | Eliminated seat index | Clear that seat's held cards and its temporary or positional effects. |
+| `rates` | Current nine-slot market rates | Return a same-width rate vector. Keep disabled entries at zero and reduce enabled prices no lower than two. |
+| `price` | `[cityMove, basePrice]` | Return the six-slot city cost. No slot may exceed its base price. |
+| `applied` | Accepted ordinary move | Consume applicable bonuses and update any provider tracking after the move succeeds. |
+| `block` | Matching production tile index | Return a Boolean. A true result suppresses production on the tile. |
+
+For a decision that needs committed randomness, the city provider sets the private `progressRandom` field to a vector of one to four positive exclusive bounds for the next step. Leave it empty or absent in all other states. The authority submits the selected index with one integer strictly under each corresponding bound. A step without requested randomness accepts only the integer index. The hook receives the selected menu action and its checked sample vector. Reject missing, extra or out-of-range values before applying the effect.
 
 ## Acceptance Criteria
 
@@ -258,6 +297,14 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 ### AC: city-economy
 
 **Given** each preset and start form, **when** selecting a city provider, **then** only a placement expansion requires and invokes it. Verify the provider decision and improvement format against Lean. Exercise a nonfirst opening site and road, matching tile calls, city vetoes, resource vetoes, one improvement per action, invalid balances and malformed offers. On improvement, preserve ordinary resources except for provider rewards. Reject a missing provider and any improvement offered by a resource pack.
+
+### AC: progress-turn
+
+**Given** a seven-argument placed expansion start with valid orders and a progress-capable city provider, **when** completing placement and rotating turns, **then** the actor always receives one pre-roll window, independent of eligible cards. Verify old starts have no progress state, refuse the new shape for Standard and fixed fixtures, reject missing hooks and malformed permutations, and ensure the legacy single-card event is never called for the deck profile.
+
+**Given** an event that opens another seat's response, **when** the seat selects or times out, **then** no production or resource-debt calculation has occurred before the response, and the original roller receives production exactly once after the reaction. Compare Lean and Starlark phase transitions, including a seven, and reject premature rolls, market commands, stale choices and noncanonical samples. Verify an effective dice change preserves the event face and remains the dice for production and all following actions.
+
+**Given** progress plays in the action phase, **when** playing more than one or ending over the hand limit, **then** keep the actor and dice until the last required decision, apply ordinary cost and bank-rate bonuses once, and rotate once. Verify the scores update during a pending queue and two sequential awards may turn an apparent victory into a draw. Test progress points and board points together, removal of an eliminated hand without counting its progress points, and expiry of one-turn bonuses. Check the exact reachability and success of a complete opening-to-rotation turn in the integrated game.
 
 ### AC: rules
 
