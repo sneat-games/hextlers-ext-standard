@@ -44,9 +44,9 @@ Resolve `goal` once before setup. Keep it through all moves, reject later edits 
 
 #### REQ: placement
 
-Start player games and their replays with `[mode,combat,N,"place",goal]` or the four-argument default form `[mode,combat,N,"place"]` on an empty board. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of twelve pieces. Rank offered sites by number of adjacent tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
+Start player games and their replays with `[mode,combat,N,"place",goal]` or the four-argument default form `[mode,combat,N,"place"]` on an empty board. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of twelve pieces. Rank offered sites by number of adjacent resource tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
 
-Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. The first building grants no resources. The second immediately grants one additional unit of each touching tile’s resource, once per tile, even for a city. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
+Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. The first building grants no resources. The second immediately grants one additional resource from each adjacent productive tile, even for a city. The desert counts toward neither the site ranking nor the grant. Its corners remain legal sites under the same spacing rule. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
 
 During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll.
 
@@ -135,14 +135,14 @@ In a placement game the host submits an audited `roll` with integer faces 1–6 
 Number the terrain in index order using these five rows.
 
 ```
-    8  3 10
-   9 11  2  5
-  8  4  6 11  3
-  12  5  9  6
+    8  5 10
+   9 11  2  6
+  8  4  – 11  3
+  12  3  9  6
     4 10  5
 ```
 
-The nineteen entries in `odds` are ordered like the tiles and count matching ordered pairs out of 36. For token `n` the count is `6 − |7 − n|`. Seven has no token. No neighbouring tiles share a number and no two tokens of six or eight share an edge. Neither the host nor the extensions reroll the dice.
+The nineteen entries in `odds` are ordered like the tiles and count matching ordered pairs out of 36. The dash represents the unnumbered central desert, encoded as terrain `[-1,0]` with zero odds. Iron World replaces it with `[3,5]`, four chances in 36. Compute odds after overlays. For a numbered token `n` the count is `6 − |7 − n|`. Seven has no token. No neighbouring tiles share a number and no two tokens of six or eight share an edge. Neither the host nor the extensions reroll the dice.
 
 #### REQ: discard
 
@@ -152,7 +152,7 @@ Process affected seats clockwise from the roller. While `discard` is positive, k
 
 #### REQ: production
 
-Player games use the two-dice token table. Assign fields by zero-based tile index. Wood occupies 0, 6, 10. Stone occupies 1, 3, 9. Brick occupies 4, 5, 7, 11, 13, 14. Grain occupies 2, 12, 15, 18. Wool occupies 8, 16, 17. Iron World changes 3, 6, 12 and 15 to iron. Every enabled resource appears on at least two different numbers. Farm uses the same brick fields and starting brick as the base island. Keep the active player’s separate white die harvest only on totals other than seven.
+Player games use the two-dice token table. Assign fields by zero-based tile index. Wood occupies 0, 6, 7, 10. Stone occupies 1, 3, 13. Brick occupies 4, 5, 11. Grain occupies 2, 12, 15, 18. Wool occupies 8, 14, 16, 17. The centre at index 9 is a desert unless Iron World supplies a single iron mountain there. All five base resources occur on at least two different numbers. Never index a hand with a desert, pay it or invoke a production callback for it. Farm keeps the base layout and starting brick. Keep the active player’s separate white die harvest only on totals other than seven.
 
 On each matching tile count every adjacent building, including several owned by the same seat. A settlement yields one resource in both presets. A Standard city yields two resources. In Cities & Knights a city or metropolis yields one resource from Standard. The city provider grants the second card. Wood gives paper, stone gives coin and wool gives cloth. On brick, grain or iron the second card is another unit of the same resource. A knight alone earns nothing. Call each selected provider’s production effect once per matching tile. A farm adds one extra resource for its owner regardless of the number of homes on that tile.
 
@@ -160,7 +160,7 @@ Fixed fixtures alone accept a single integer die. Without extras these fixtures 
 
 #### REQ: extras
 
-Use the host’s selected Farm then Iron World programs, omitting disabled entries. Setup receives a fresh six-slot cost table and bank in placed games or four slots in fixed fixtures. It may set starting balances and prices and returns a disjoint tile-to-resource overlay. In placed games extend a four-slot Farm price with two zeros for grain and wool. Reject invalid resource indices, negative or malformed vectors, overlapping overlays and changes to selected IDs during a match. Combine standard and provider offers. For every candidate require each selected provider’s Boolean permit. Ordinary actions additionally require sufficient resources in every slot and Standard availability. Farm actions require Farm enabled. Reject unknown action kinds. Recompute the menu on submission. Debit ordinary resource prices once before applying the move. For a farm action invoke each selected provider’s apply callback once. Keep provider prices and bonuses in their own programs.
+Use the host’s selected Farm then Iron World programs, omitting disabled entries. Setup receives a fresh six-slot cost table and bank in placed games or four slots in fixed fixtures. It may set starting balances and prices and returns a disjoint tile-to-resource overlay. In placed games require the empty overlay from Farm and exactly `{9:3}` from Iron World. Reject other overlays, including legacy placements. Extend a four-slot Farm price with two zeros for grain and wool. Reject invalid resource indices, negative or malformed vectors, overlapping overlays and changes to selected IDs during a match. Combine standard and provider offers. For every candidate require each selected provider’s Boolean permit. Ordinary actions additionally require sufficient resources in every slot and Standard availability. Farm actions require Farm enabled. Reject unknown action kinds. Recompute the menu on submission. Debit ordinary resource prices once before applying the move. For a farm action invoke each selected provider’s apply callback once. Keep provider prices and bonuses in their own programs.
 
 #### REQ: city-economy
 
@@ -180,7 +180,7 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 
 ### AC: placement
 
-**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The first home leaves the starting bank unchanged. The second immediately adds exactly one resource per touching tile. Each seat starts regular play with its chosen two homes, their chosen roads and ten spare road pieces. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
+**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The first home leaves the starting bank unchanged. The second immediately adds exactly one resource per touching productive tile. Compare grants at all 54 sites with and without Iron World. At site 18 grant two brick and, only in Iron World, one iron. Each seat starts regular play with its chosen two homes, their chosen roads and ten spare road pieces. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
 
 ### AC: spacing
 
@@ -198,7 +198,7 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 
 ### AC: supplies
 
-**Given** both presets with each combination of Farm and Iron World, **when** starting a player game, **then** compare all six starting slots, 19 field assignments and ordinary prices with Lean. Verify at least two different production totals for every enabled resource. Check exact payments and one missing unit of each required ingredient. Reject disabled iron, invalid vector widths and unaffordable builds. Exercise a regular turn spending the new prices and confirm the charged amounts.
+**Given** both presets with each combination of Farm and Iron World, **when** starting a player game, **then** compare all six starting slots, 19 field assignments and ordinary prices with Lean. Verify four wood, four grain, four wool, three stone and three brick tiles, each resource on at least two different totals. Verify a single central desert with no income or callbacks, or a single iron mountain producing on five. Check exact payments and one missing unit of each required ingredient. Reject disabled iron, invalid vector widths and unaffordable builds. Exercise a regular turn spending the new prices and confirm the charged amounts.
 
 ### AC: ports
 
@@ -222,7 +222,7 @@ Accept integer guild IDs 0–2 for commodities and −1 for resource-only produc
 
 ### AC: dice
 
-**Given** each preset, **when** exercising all 36 white/red pairs with every event face in the expansion, **then** Lean and Starlark agree on the faces, sum, active income and matching tiles. Verify all 19 tokens and frequencies, the absence of adjoining high odds, and rejection of malformed rolls. Compare clockwise awards for three active seats and eight grant patterns. Check one event before production, the seven exception, a grant to the next seat, the five-second decision, no card on improvement, and clearing on handover and victory.
+**Given** each preset, **when** exercising all 36 white/red pairs with every event face in the expansion, **then** Lean and Starlark agree on the faces, sum, active income and matching tiles. Verify all 19 labels and frequencies with and without Iron World, the absence of adjoining equal numbers and adjoining high odds, and rejection of malformed rolls. Compare clockwise awards for three active seats and eight grant patterns. Check one event before production, the seven exception, a grant to the next seat, the five-second decision, no card on improvement, and clearing on handover and victory.
 
 ### AC: discard
 

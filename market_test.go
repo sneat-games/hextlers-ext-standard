@@ -48,7 +48,7 @@ def overlay(s):
 def none(s):
     return []
 def ext(id):
-    return {"id":id,"setup":overlay,"offers":none,"permit":yes,"produce":stub,"apply":stub}
+    return {"id":id,"setup":centre_iron if id=="iron-world" else overlay,"offers":none,"permit":yes,"produce":stub,"apply":stub}
 def extras(farm,iron):
     return ([ext("farm")] if farm else []) + ([ext("iron-world")] if iron else [])
 def base(farm,iron,city):

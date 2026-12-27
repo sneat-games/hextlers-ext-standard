@@ -91,13 +91,14 @@ def blocked_sites(s):
     return blocked
 
 # specscore:implements feature/local-match#req:dice
-TOKENS = [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
+TOKENS = [8,5,10, 9,11,2,6, 8,4,0,11,3, 12,3,9,6, 4,10,5]
 
 # specscore:implements feature/local-match#req:supplies
 # Stable slots: wood, stone, brick, iron, grain, wool. Commodities follow.
 RESOURCES = 6
 CARDS = RESOURCES + 3
-FIELDS = [0,1,4, 1,2,2,0, 2,5,1,0,2, 4,2,2,4, 5,5,4]
+# The central desert has no resource slot and no production token.
+FIELDS = [0,1,4, 1,2,2,0, 0,5,-1,0,2, 4,1,5,4, 5,5,4]
 
 def placed_prices():
     prices = {k: price + [0,0,0,0] for k,price in COST.items()}
@@ -166,7 +167,6 @@ def begin_placement(s):
     s["score"] = [0]*(n+1)
     s["roads"] = []
     s["stock"] = [0]+[12]*n
-    s["odds"] = [6-magnitude(7-pip) for pip in TOKENS]
     s["dice"], s["awards"] = [],[]
     s["opening"], s["openingSite"] = 1,-1
     s["clock"], s["before"], s["cards"] = CLOCK,False,[0]*(n+1)
@@ -181,8 +181,10 @@ def placement_menu(s):
     blocked = blocked_sites(s)
     resources = [[] for _ in s["sites"]]
     for i,tile in enumerate(s["tiles"]):
-        for v in tile:
-            resources[v].append(s["terrain"][i][0])
+        resource = s["terrain"][i][0]
+        if resource >= 0:
+            for v in tile:
+                resources[v].append(resource)
     order = [(-len(r),int(3 not in r),int(2 not in r),v) for v,r in enumerate(resources) if v not in blocked]
     return [[kind,key[3]] for key in sorted(order)]
 
@@ -200,8 +202,9 @@ def place(s,m):
         s["openingSite"] = v
         if s["opening"] > 2*n:
             for i,tile in enumerate(s["tiles"]):
-                if v in tile:
-                    s["bank"][p][s["terrain"][i][0]] += 1
+                resource = s["terrain"][i][0]
+                if resource >= 0 and v in tile:
+                    s["bank"][p][resource] += 1
     if s["opening"] == 4*n:
         s["opening"], s["p"], s["menu"] = 0,1,[]
     else:
@@ -259,8 +262,9 @@ def configure(s, extras, ids):
     claimed = {}
     for ext in extras:
         overlay = ext["setup"](s)
-        # Farm declares its price in the original four slots. Its brick
-        # starter and fields already agree with the base layout.
+        if placed and overlay != ({9:3} if ext["id"] == "iron-world" else {}):
+            fail("invalid resource overlay")
+        # Farm declares its price in the original four slots.
         if placed and ext["id"] == "farm":
             price = s["cost"].get("farm")
             if type(price) == "list" and len(price) == 4:
@@ -272,7 +276,13 @@ def configure(s, extras, ids):
                 (placed and resource == 3 and not s["iron"])):
                 fail("invalid resource")
             claimed[i] = True
-            s["terrain"][i][0] = resource
+            if placed:
+                # Only Iron World may replace the unnumbered desert.
+                s["terrain"][i] = [resource,5]
+            else:
+                s["terrain"][i][0] = resource
+    if placed:
+        s["odds"] = [6-magnitude(7-pip) if pip else 0 for _,pip in s["terrain"]]
     check_resources(s)
 
 def check_resources(s):
@@ -364,7 +374,7 @@ def roll(s,arg,city):
 # specscore:implements feature/local-match#req:production
 def produce(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
-        if pip == s["die"]:
+        if resource >= 0 and pip == s["die"]:
             if "opening" in s:
                 for v in s["tiles"][i]:
                     seat, level, _ = s["sites"][v]

@@ -16,14 +16,14 @@ def farm_setup(s):
     s["cost"]["farm"] = [1,1,1,0]
     for hand in s["bank"][1:]:
         hand[2] = 1
-    return {i:2 for i in [4,5,7,11,13,14]}
+    return {}
 
 def iron_setup(s):
     for k in ["city","recruit"]:
         s["cost"][k][3] = 1
     for hand in s["bank"][1:]:
         hand[3] = 1
-    return {i:3 for i in [3,6,12,15]}
+    return centre_iron(s)
 
 def no_offers(s):
     return []
@@ -54,6 +54,34 @@ def check_fields(s,ext):
         produce(state,ext)
         if state["bank"] != [[],[0]*6,[int(k==kind) for k in range(6)]]:
             fail("wrong field payment",i)
+
+def check_centre(mode,ext,iron):
+    s = player(mode,ext)
+    if s["terrain"][9] != ([3,5] if iron else [-1,0]) or s["odds"][9] != (4 if iron else 0):
+        fail("wrong centre")
+    if [sum_coords(s,axis) for axis in [0,1]] != [0,0]:
+        fail("tile 9 is not central")
+    # Seat two's second home touches both hills (4,5) and the centre (9).
+    for v in [0,51]:
+        do(s,ext,["settle",v])
+        do(s,ext,s["menu"][0])
+    do(s,ext,["city" if mode == "expansion" else "settle",18])
+    if s["bank"][2] != [1,1,3,2*int(iron),1,1]:
+        fail("wrong second home grant",s["bank"][2])
+    # No production hook may receive a desert, even on a synthetic zero.
+    s["die"] = 5 if iron else 0
+    produce(s,[{"produce":record}],{"produce":record})
+    if s["bank"][2] != [1,1,3,3*int(iron),1,1] or s.get("calls",[]) != ([1,1,9,9,18,18] if iron else []):
+        fail("wrong centre production",s["bank"],s.get("calls",[]))
+
+def sum_coords(s,axis):
+    total = 0
+    for v in s["tiles"][9]:
+        total += s["coords"][v][axis]
+    return total
+
+def record(s,i):
+    s.setdefault("calls",[]).append(i)
 
 def build(s,ext,iron):
     for i,(v,a,b) in enumerate([(22,17,22),(31,31,36),(39,39,44),(14,9,14)]):
@@ -92,10 +120,11 @@ def price_rows(mode):
                 fail("wrong starting cards")
             rows.append(str(s["bank"][1]))
             rows.append(str([kind for kind,pip in s["terrain"]]))
-            for kind in [0,1,2,4,5]+([3] if iron else []):
+            for kind in [0,1,2,4,5]:
                 if len({n:True for k,n in s["terrain"] if k == kind}) < 2:
                     fail("insufficient production totals",kind)
             check_fields(s,ext)
+            check_centre(mode,ext,iron)
             for k,price in s["cost"].items():
                 rows.append("%s %s" % (k,price))
                 for i in range(6):
@@ -114,6 +143,20 @@ def damaged(key,vector):
     command(s,"step",0)
 def bad_overlay(s):
     return {1:3}
+def old_farm(s):
+    return {i:2 for i in [4,5,7,11,13,14]}
+def old_iron(s):
+    return {i:3 for i in [3,6,12,15]}
+def check_legacy():
+    ext = [resource("farm",old_farm),resource("iron-world",old_iron)]
+    s = play(None,"start",["standard","off",2],yes,None,None,ext)
+    if "odds" in s:
+        fail("fixed fixture given two-dice odds")
+    for i,(resource_id,pip) in enumerate(s["terrain"]):
+        kind = old_farm(s).get(i,old_iron(s).get(i,i%2))
+        if resource_id != kind or pip != 1+min(i,18-i)%6:
+            fail("changed single-die fixture",i)
+check_legacy()
 def bad_price(s):
     s["cost"]["farm"] = [1,1,1,0,0]
     return {}
@@ -146,6 +189,8 @@ func TestInvalidSupplies(t *testing.T) {
 		{`damaged("city",[0,3,0,1,2,0])`, "invalid resource vector"},
 		{`damaged("settle",[1,0,1,0,True,1])`, "invalid resource vector"},
 		{`player("standard",[resource("farm",bad_overlay)])`, "invalid resource"},
+		{`player("standard",[resource("farm",old_farm)])`, "invalid resource overlay"},
+		{`player("standard",[resource("iron-world",old_iron)])`, "invalid resource overlay"},
 		{`player("standard",[resource("farm",bad_price)])`, "invalid resource vector"},
 	} {
 		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "reject.star", tc.script, f)
