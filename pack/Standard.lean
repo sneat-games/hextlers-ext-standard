@@ -178,13 +178,20 @@ namespace Supplies
 -- Resource slots are wood, stone, brick, iron, grain and wool.
 def starter (iron : Bool) : List Nat := [1,1,1,if iron then 1 else 0,1,1]
 
-def field (iron : Bool) (i : Nat) : Nat :=
-  if iron && [3,6,12,15].contains i then 3
-  else if [4,5,7,11,13,14].contains i then 2
-  else if [2,12,15,18].contains i then 4
-  else if [8,16,17].contains i then 5
-  else if [1,3,9].contains i then 1
-  else 0
+-- A desert cannot be used as an index into a player's hand.
+def field (iron : Bool) (i : Nat) : Option Nat :=
+  if i == 9 then (if iron then some 3 else none)
+  else if [4,5,11].contains i then some 2
+  else if [2,12,15,18].contains i then some 4
+  else if [8,14,16,17].contains i then some 5
+  else if [1,3,13].contains i then some 1
+  else some 0
+
+theorem inventory (iron : Bool) :
+    let fields := (List.range 19).map (field iron)
+    [some 0, some 1, some 2, some 3, some 4, some 5, none].map (fun r => fields.count r) =
+      [4,3,3,if iron then 1 else 0,4,4,if iron then 0 else 1] := by
+  cases iron <;> decide
 
 def price (iron : Bool) (k : String) : List Nat :=
   let metal := if iron then 1 else 0
@@ -200,7 +207,7 @@ def showSupplies : IO Unit := do
   for farm in [false,true] do
     for iron in [false,true] do
       IO.println (starter iron)
-      IO.println ((List.range 19).map (field iron))
+      IO.println ((List.range 19).map fun i => ((field iron i).map Int.ofNat).getD (-1))
       for k in kinds ++ (if farm then ["farm"] else []) do
         let p := price iron k
         IO.println s!"{k} {p}"
@@ -233,10 +240,13 @@ def spaced (homes : List Nat) (v : Nat) : Bool :=
     (a == v && homes.contains b) || (b == v && homes.contains a))
 
 -- specscore:formalizes feature/local-match#req:placement
-def siteOrder (resources : List Nat) : List Nat :=
+def openingResources (resources : List (Option Nat)) (v : Nat) : List Nat :=
+  (tiles.zip resources).filterMap fun (tile,r) =>
+    if tile.contains v then r else none
+
+def siteOrder (resources : List (Option Nat)) : List Nat :=
   let weights := (List.range vertices.length).map fun v =>
-    let adjacent := (tiles.zip resources).filterMap fun (tile,r) =>
-      if tile.contains v then some r else none
+    let adjacent := openingResources resources v
     let weight := 4 * adjacent.length + (if adjacent.contains 3 then 2 else 0)
                    + (if adjacent.contains 2 then 1 else 0)
     (v,weight)
@@ -246,11 +256,12 @@ def incident (v : Nat) (used : List (Nat × Nat)) :=
   edges.filter fun e => (e.1 == v || e.2 == v) && !used.contains e
 
 def showPlacement : IO Unit := do
-  -- Compare ordinary terrain and a synthetic overlay supplied by the test.
-  for overlay in [false,true] do
-    let resources := (List.range 19).map fun i =>
-      if overlay && i == 7 then 2 else if overlay && i == 3 then 3 else Supplies.field false i
+  for iron in [false,true] do
+    let resources := (List.range 19).map (Supplies.field iron)
     let order := siteOrder resources
+    for v in [:vertices.length] do
+      let grant := openingResources resources v
+      IO.println ((List.range 6).map fun kind => grant.count kind)
     for n in [2,3,4] do
       for mode in ["standard","expansion"] do
         for last in [false,true] do
@@ -543,13 +554,14 @@ end Market
 
 -- specscore:formalizes feature/local-match#req:dice
 namespace Dice
-def labels : List Nat := [8,3,10, 9,11,2,5, 8,4,6,11,3, 12,5,9,6, 4,10,5]
+def labels (iron : Bool) : List Nat :=
+  [8,5,10, 9,11,2,6, 8,4,if iron then 5 else 0,11,3, 12,3,9,6, 4,10,5]
 
 theorem productive (iron : Bool) :
     ((Supplies.starter iron).zipIdx.all fun (qty,r) =>
-      let tokens := labels.zipIdx.filterMap fun (n,i) =>
-        if Supplies.field iron i == r then some n else none
-      qty == 0 || tokens.eraseDups.length ≥ 2) = true := by
+      let tokens := (labels iron).zipIdx.filterMap fun (n,i) =>
+        if Supplies.field iron i == some r then some n else none
+      qty == 0 || (if r == 3 then tokens == [5] else tokens.eraseDups.length ≥ 2)) = true := by
   cases iron <;> decide
 
 def faces := [1,2,3,4,5,6]
@@ -559,7 +571,9 @@ def ways (total : Nat) : Nat :=
 theorem odds :
     (List.range 11).map (fun i => ways (2+i)) = [1,2,3,4,5,6,5,4,3,2,1] := by decide
 
-theorem noSeven : 7 ∉ labels := by decide
+theorem noSeven (iron : Bool) : 7 ∉ labels iron := by cases iron <;> decide
+
+theorem centre : ways ((labels false)[9]!) = 0 ∧ ways ((labels true)[9]!) = 4 := by decide
 
 def legal (cities : Bool) (dice : List Nat) : Bool :=
   dice.length == (if cities then 3 else 2) && dice.all (fun n => faces.contains n)
@@ -599,8 +613,9 @@ theorem oneSlot (p : Nat) (scores old cards seats : List Nat)
   | true => rfl
 
 def showRolls : IO Unit := do
-  IO.println labels
-  IO.println (labels.map ways)
+  for iron in [false,true] do
+    IO.println (labels iron)
+    IO.println ((labels iron).map ways)
   for cities in [false,true] do
     for white in faces do
       for red in faces do
@@ -608,10 +623,10 @@ def showRolls : IO Unit := do
           let dice := [white,red] ++ (if cities then [event] else [])
           let resolved := (result cities dice).getD []
           let total := resolved[1]!
-          let paid := labels.zipIdx.filterMap (fun (t,i) => if t == total then some i else none)
+          let paid := (labels false).zipIdx.filterMap (fun (t,i) => if t == total then some i else none)
           let (wood,stone) := if total == 7 then (0,0) else harvest 0 0 2 resolved[0]!
           let income := fun (kind : Nat) =>
-            (paid.filter (fun i => Supplies.field false i == kind && tiles[i]!.contains 6)).length
+            (paid.filter (fun i => Supplies.field false i == some kind && tiles[i]!.contains 6)).length
           let credits := [wood+income 0,stone+income 1] ++ [2,3,4,5].map income
           IO.println s!"{dice} {resolved} {credits} {paid}"
   for p in [1,2,3] do

@@ -49,17 +49,20 @@ def check_report(p,mask):
     award_cards(s,{"event":issue},1,1)
     return str(s["awards"])
 
-def all_rolls():
-    s = play(None,"start",["standard","off",2,"place"],yes,None,None)
+def board(iron):
+    extras = [{"id":"iron-world","setup":centre_iron}] if iron else []
+    s = play(None,"start",["standard","off",2,"place"],yes,None,None,extras)
     tokens = [t[1] for t in s["terrain"]]
-    if len(tokens) != 19 or sorted(tokens) != [2,3,3,4,4,5,5,5,6,6,8,8,9,9,10,10,11,11,12]:
+    if sorted(tokens) != sorted([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12] + [5 if iron else 0]):
         fail("missing or repeated token")
     for i,face in enumerate(tokens):
         for j in range(i):
             if any([v in s["tiles"][i] for v in s["tiles"][j]]):
                 if face == tokens[j] or (face in (6,8) and tokens[j] in (6,8)):
                     fail("adjacent repeated or high odds")
-    out = [str(tokens),str(s["odds"])]
+    return [str(tokens),str(s["odds"])]
+def all_rolls():
+    out = board(False)+board(True)
     for mode in ["standard","expansion"]:
         base = play(None,"start",[mode,"off",2,"place"],yes,None,None,[],provider())
         for white in range(1,7):
@@ -95,7 +98,7 @@ def handover():
 rows = all_rolls()
 handover()
 `
-	compareFixture(t, "dice", fixture, 2+36+216+24)
+	compareFixture(t, "dice", fixture, 4+36+216+24)
 }
 
 // specscore:verifies feature/local-match#ac:dice
