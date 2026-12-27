@@ -36,7 +36,7 @@ def islands(mode,farm):
             fields = [k for k,_ in s["terrain"]]
             labels = [n for _,n in s["terrain"]]
             special = 3 if iron else choice[2]
-            token = 0 if special == -1 else 5
+            token = 7 if iron else (0 if special == -1 else 5)
             if s["terrain"][target] != [special,token]:
                 fail("special moved",choice)
             if sorted(fields) != sorted([0]*4+[1]*3+[2]*3+[4]*4+[5]*4+[special]):
@@ -76,9 +76,9 @@ func TestIslandMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Moving a pinned five during a repair must fail even if all token
+	// Moving a pinned seven during a repair must fail even if all token
 	// frequencies and the total number of iron fields still match.
-	broken := strings.Replace(string(source), "4:(1,10)", "4:(2,4)", 1)
+	broken := strings.Replace(string(source), "a,b = TOKEN_REPAIRS[target]", "a,b = (2,4) if s[\"iron\"] and target == 4 else TOKEN_REPAIRS[target]", 1)
 	th := &starlark.Thread{Name: "island-mutation"}
 	rules, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "broken.star", broken, nil)
 	if err != nil {

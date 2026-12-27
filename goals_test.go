@@ -159,6 +159,7 @@ def bad_provider(starting):
 // specscore:verifies feature/local-match#ac:discard
 // specscore:verifies feature/local-match#ac:island
 // specscore:verifies feature/local-match#ac:placement
+// specscore:verifies feature/local-match#ac:dice
 func TestVictoryProofs(t *testing.T) {
 	source, err := os.ReadFile("pack/Standard.lean")
 	if err != nil {
@@ -174,6 +175,10 @@ func TestVictoryProofs(t *testing.T) {
 #print axioms Island.randomRange
 #print axioms roadLost
 #print axioms openingBeforeSecondRoad
+#print axioms Dice.noSeven
+#print axioms Dice.ironSeven
+#print axioms Discard.ironBeforeDebt
+#print axioms Discard.farmBeforeDebt
 `
 	command := exec.Command("lean", "-DwarningAsError=true", "--stdin")
 	command.Stdin = strings.NewReader(string(source) + checks)
@@ -189,7 +194,11 @@ func TestVictoryProofs(t *testing.T) {
 'Island.noIronReplacement' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Island.randomRange' depends on axioms: [propext, Classical.choice, Quot.sound]
 'roadLost' depends on axioms: [propext, Quot.sound]
-'openingBeforeSecondRoad' depends on axioms: [propext, Classical.choice, Quot.sound]`
+'openingBeforeSecondRoad' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dice.noSeven' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Dice.ironSeven' depends on axioms: [propext]
+'Discard.ironBeforeDebt' does not depend on any axioms
+'Discard.farmBeforeDebt' does not depend on any axioms`
 	if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 		t.Fatalf("Unexpected goal proof dependencies:\n%s", out)
 	}
