@@ -914,7 +914,88 @@ def examples : IO Unit := do
 
 end ProgressTurn
 
+-- specscore:formalizes feature/local-match#req:robber
+namespace Robber
+
+def start (fields : List (Option Nat)) := fields.idxOf? none
+
+def destinations (size : Nat) (old : Option Nat) : List Nat :=
+  (List.range size).filter fun tile => some tile != old
+
+theorem mustMove (size old : Nat) : old ∉ destinations size (some old) := by
+  simp [destinations]
+
+def payout (robber : Option Nat) (tile income : Nat) : Nat :=
+  if some tile == robber then 0 else income
+
+theorem blocked (tile income : Nat) : payout (some tile) tile income = 0 := by
+  simp [payout]
+
+theorem restored (old tile income : Nat) (h : old ≠ tile) :
+    payout (some tile) old income = income := by
+  simp [payout, h]
+
+-- Hands are indexed from one, with a sentinel at zero. Enumerating seats
+-- instead of corners gives each eligible neighbour exactly one menu entry.
+def victims (actor : Nat) (scores : List Nat) (hands : List (List Nat))
+    (corners : List (Nat × Nat)) : List Nat :=
+  (List.range hands.length).filter fun p =>
+    p > 0 && p != actor && scores[p]?.getD 0 > 0 && (hands[p]?.getD []).sum > 0 &&
+      corners.any (fun (seat,level) => seat == p && level > 0)
+
+theorem noSelf (p : Nat) (scores : List Nat) (hands : List (List Nat))
+    (corners : List (Nat × Nat)) : p ∉ victims p scores hands corners := by
+  simp [victims]
+
+def phase (targets : List Nat) : String :=
+  match targets with
+  | [] => "action"
+  | [_] => "robber-draw"
+  | _ => "robber-victim"
+
+-- Expand the multiset for the oracle only. The rule program instead
+-- walks the six cumulative counts without allocating a list of cards.
+def cards (hand : List Nat) : List Nat :=
+  hand.zipIdx.flatMap fun (count,kind) => List.replicate count kind
+
+def takeOne (receiver victim : List Nat) (sample : Nat) : Option (List (List Nat)) := do
+  let k ← (cards victim)[sample]?
+  guard (k < receiver.length)
+  return [receiver.modify k (· + 1), victim.modify k (· - 1)]
+
+theorem noSamplePastEnd (receiver victim : List Nat) (sample : Nat)
+    (h : (cards victim).length ≤ sample) : takeOne receiver victim sample = none := by
+  simp [takeOne, List.getElem?_eq_none h]
+
+theorem weighted : cards [0,2,0,1,0,3] = [1,1,3,5,5,5] := by decide
+
+def examples : IO Unit := do
+  for i in [:19] do
+    let fields := Island.swapAt ((List.range 19).map (Supplies.field false)) 9 i
+    let pos := start fields
+    IO.println s!"{(pos.map Int.ofNat).getD (-1)} {destinations 19 pos}"
+  for i in [:19] do
+    let fields := Island.swapAt ((List.range 19).map (Supplies.field true)) 9 i
+    let pos := start fields
+    IO.println s!"{(pos.map Int.ofNat).getD (-1)} {destinations 19 pos}"
+  for mask in [:16] do
+    for p in [1,2,3,4] do
+      let hands := [[]] ++ (List.range 4).map (fun i => [mask / 2^i % 2])
+      let targets := victims p [0,1,2,1,1] hands [(1,1),(4,0),(2,2),(0,0),(3,1),(0,0)]
+      IO.println s!"{targets} {phase targets}"
+  for wood in [:4] do
+    for iron in [:4] do
+      for wool in [:4] do
+        let victim := [wood,0,0,iron,0,wool]
+        for sample in [:victim.sum] do
+          let some pair := takeOne [0,1,0,0,0,0] victim sample | throw (IO.userError "bad draw")
+          IO.println s!"{victim.sum} {pair}"
+
+end Robber
+
 def main (args : List String) : IO Unit := do
+  if args == ["robber"] then
+    return ← Robber.examples
   if args == ["progress"] then
     return ← ProgressTurn.examples
   if args == ["iron-seven"] then
