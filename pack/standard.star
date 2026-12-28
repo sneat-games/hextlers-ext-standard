@@ -409,7 +409,7 @@ def check_progress(s):
             any([type(m) != "list" or not m or type(m[0]) != "string" for m in moves])):
             fail("invalid progress response")
 
-def progress_step(s,arg,city):
+def sampled_choice(s,arg):
     bounds = s.get("progressRandom",[])
     samples = []
     if bounds:
@@ -420,7 +420,10 @@ def progress_step(s,arg,city):
             fail("invalid progress sample")
     if type(arg) != "int" or arg < 0 or arg >= len(s["menu"]):
         fail("stale or invalid progress choice")
-    city["progress"](s,"step",[s["menu"][arg][:],samples[:]])
+    return [s["menu"][arg][:],samples[:]]
+
+def progress_step(s,arg,city):
+    city["progress"](s,"step",sampled_choice(s,arg))
 
 # specscore:implements feature/local-match#req:timber
 def award_cards(s,city,red,event):
@@ -481,6 +484,9 @@ def produce(s, extras, city=None):
                     fail("invalid production block")
                 if blocked:
                     continue
+            elif s.get("robber") == i:
+                # The robber stops the whole tile, including Farm and iron.
+                continue
             if "opening" in s:
                 for v in s["tiles"][i]:
                     seat, level, _ = s["sites"][v]
@@ -890,11 +896,92 @@ def finish_move(s,city,ended,goal):
         if not s["won"]:
             rotate(s,city)
 
+# specscore:implements feature/local-match#req:robber
+# The placed Standard profile uses the same private menu and random sample
+# envelope as Cities. It has no progress deck, card effects or city hooks.
+def robber_start(s):
+    desert = [i for i,(resource,_) in enumerate(s["terrain"]) if resource == -1]
+    s["robber"] = desert[0] if desert else -1
+    s["robberOnline"],s["progressPhase"] = True,""
+
+def robber_targets(s):
+    owners = {}
+    for v in s["tiles"][s["robber"]]:
+        owner,base,_ = s["sites"][v]
+        if base:
+            owners[owner] = True
+    return [p for p in range(1,len(s["score"])) if p in owners and p != s["p"] and s["score"][p] and any(s["bank"][p])]
+
+def robber_bound(s,p):
+    total = 0
+    for count in s["bank"][p]:
+        total += count
+    return total
+
+def robber_menu(s):
+    phase = s["progressPhase"]
+    if phase == "robber-seven":
+        return [["progress-robber",i] for i in range(len(s["tiles"])) if i != s["robber"]]
+    if s["robber"] < 0:
+        fail("missing robber destination")
+    eligible = robber_targets(s)
+    if phase == "robber-victim" and len(eligible) > 1:
+        return [["progress-steal",p] for p in eligible]
+    if phase == "robber-draw":
+        victim = s["robberVictim"]
+        if victim in eligible and s.get("progressRandom") == [robber_bound(s,victim)]:
+            return [["progress-draw"]]
+    fail("invalid robber phase")
+
+def robber_draw(s,victim):
+    s["robberVictim"] = victim
+    s["progressRandom"] = [robber_bound(s,victim)]
+    s["progressPhase"] = "robber-draw"
+
+def robber_transfer(s,sample):
+    # Each individual card occupies one slot in resource ID order.
+    hand = s["bank"][s["robberVictim"]]
+    for k,count in enumerate(hand):
+        if sample < count:
+            hand[k] -= 1
+            s["bank"][s["p"]][k] += 1
+            return
+        sample -= count
+    fail("invalid robber draw")
+
+def robber_step(s,arg):
+    if (s["mode"] != "standard" or s.get("robberOnline") != True or
+        s["die"] != 7 or s["discard"] or s["queue"] or s["roller"] or
+        type(s["robber"]) != "int" or s["robber"] < -1 or s["robber"] >= len(s["tiles"]) or
+        (s["progressPhase"] != "robber-draw" and ("progressRandom" in s or "robberVictim" in s)) or
+        s["menu"] != robber_menu(s)):
+        fail("stale robber choice")
+    move,samples = sampled_choice(s,arg)
+    if move[0] == "progress-robber":
+        s["robber"] = move[1]
+        eligible = robber_targets(s)
+        if len(eligible) == 1:
+            robber_draw(s,eligible[0])
+        else:
+            s["progressPhase"] = "robber-victim" if eligible else ""
+    elif move[0] == "progress-steal":
+        robber_draw(s,move[1])
+    else:
+        robber_transfer(s,samples[0])
+        s.pop("progressRandom")
+        s.pop("robberVictim")
+        s["progressPhase"] = ""
+    if s["progressPhase"]:
+        s["menu"] = robber_menu(s)
+
 def after_production_discard(s,city):
     if "progressActor" in s:
         city["progress"](s,"seven",None)
         if not s["progressPhase"] and s["p"] != s["progressActor"]:
             fail("progress did not restore turn")
+    elif s.get("robberOnline"):
+        s["progressPhase"] = "robber-seven"
+        s["menu"] = robber_menu(s)
 
 def after_roll(s,white,extras,city):
     if "progressActor" in s and s["combat"] == "off":
@@ -964,7 +1051,10 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
                 fail("bad victory goal")
             s["goal"] = arg[4]
         goal = s["goal"]
-        progress = len(arg) == 7
+        robber = len(arg) == 7 and arg[6] == "robber"
+        if robber and s["mode"] != "standard":
+            fail("robber profile requires Standard")
+        progress = len(arg) == 7 and not robber
         if progress and s["mode"] != "expansion":
             fail("progress requires placed expansion")
         if placing:
@@ -974,6 +1064,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             configure(s,extras,ids)
         if placing:
             arrange_island(s,target,resource)
+            if robber:
+                robber_start(s)
         city = city_provider(s,city)
         if city != None:
             city["setup"](s)
@@ -1002,14 +1094,17 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
     if s["won"] or (op not in ("market","roll") and type(arg) != "int" and
-        not (progress and s["progressPhase"] and op == "step")):
+        not (s.get("progressPhase") and op == "step")):
         fail("invalid command")
     before_turn = s["turn"]
-    if progress and s["progressPhase"]:
+    if s.get("progressPhase"):
         if op != "step":
             fail("progress response required")
-        progress_step(s,arg,city)
-        advance_progress(s,extras,city,goal)
+        if progress:
+            progress_step(s,arg,city)
+            advance_progress(s,extras,city,goal)
+        else:
+            robber_step(s,arg)
     elif s.get("discard",0):
         if op != "step":
             fail("discard required")
@@ -1071,7 +1166,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         check_city(s)
     if progress:
         check_progress(s)
-    if s["die"] and not (progress and s["progressPhase"]):
+    if s["die"] and not s.get("progressPhase"):
         s["menu"] = menu(s,ask,campaign,extras,city)
     if type(s["goal"]) != "int" or s["goal"] != goal:
         fail("changed victory goal")
