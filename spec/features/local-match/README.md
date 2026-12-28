@@ -38,7 +38,7 @@ Accept an integer N of two through four seats. A start without a seat count reta
 
 #### REQ: victory
 
-Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island within the road and turn limits.
+Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start, either directly or in the single field `{"untilWon": goal}`. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island because roads and building sites are finite.
 
 Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. New standalone games pass `{"untilWon": goal}` in place of the integer. Freeze this policy with the goal. After each action a sole leader at or above the target or the last surviving seat wins. Tied leaders continue playing. There is no turn limit. An unfinished game can be abandoned without declaring a winner. Legacy integer or omitted goals retain the turn 24 × N cutoff, highest living score and N + 1 draw marker for tied leaders at an ending. Zero means play continues.
 

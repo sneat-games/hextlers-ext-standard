@@ -128,6 +128,20 @@ def edit_setup(s):
 def edit_event(s,red,event):
     city_event(s,red,event)
     s["goal"] = 13.0
+def change_setup(s):
+    init_city(s)
+    s["untilWon"] = True
+def change_event(s,red,event):
+    city_event(s,red,event)
+    s.pop("untilWon")
+def change_policy(starting):
+    city = provider()
+    if starting:
+        city["setup"] = change_setup
+        play(None,"start",["expansion","off",2,"place",12],yes,None,None,[],city)
+    else:
+        city["event"] = change_event
+        play(opened({"untilWon":13}),"roll",[1,6,6],yes,campaign,resolve,[],city)
 def bad_provider(starting):
     city = provider()
     if starting:
@@ -153,6 +167,8 @@ def bad_provider(starting):
 	reject("edited_action()", "changed victory goal")
 	reject("bad_provider(True)", "changed victory goal")
 	reject("bad_provider(False)", "changed victory goal")
+	reject("change_policy(True)", "changed victory goal")
+	reject("change_policy(False)", "changed victory goal")
 }
 
 // Audit independently of the executable comparison rows. The kernel's
