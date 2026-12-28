@@ -698,6 +698,37 @@ def trade(s,arg,extras,city):
         market["used"].append(peer)
     market["offer"] = None
 
+# specscore:implements feature/local-match#req:maneuver
+def knight_routes(s):
+    if s["combat"] != "off" or not s.get("mobile"):
+        return []
+    p, sites = s["p"], s["sites"]
+    active = s["progress"]["active"]
+    roads = {}
+    for a,b,owner in s["roads"]:
+        if owner == p:
+            roads.setdefault(a,[]).append(b)
+            roads.setdefault(b,[]).append(a)
+    moves = []
+    for src,(owner,_,army) in enumerate(sites):
+        if owner != p or src not in roads:
+            continue
+        ready = [kid for kid,_ in army if str(kid) in s["mobile"] and active.get(str(kid))]
+        if not ready:
+            continue
+        seen, queue = {src: True}, [src]
+        for i in range(len(roads)):
+            if i >= len(queue):
+                break
+            for dst in roads[queue[i]]:
+                if dst in seen or sites[dst][0] not in (0,p):
+                    continue
+                seen[dst] = True
+                queue.append(dst)
+                if not sites[dst][0]:
+                    moves.extend([["move",src,dst,kid] for kid in ready])
+    return moves
+
 def menu(s, ask, campaign, extras, city=None):
     if s.get("discard",0):
         return discard_menu(wallet(s,s["p"]))
@@ -726,6 +757,8 @@ def menu(s, ask, campaign, extras, city=None):
             else:
                 fail("invalid city offer")
             options.append(m)
+    routes = knight_routes(s)
+    options.extend(routes)
     moves = []
     farm = "on" if s.get("farm",False) else "off"
     for m in options:
@@ -737,6 +770,10 @@ def menu(s, ask, campaign, extras, city=None):
             fail("invalid permit")
         if m[0] in ("improve","wall","activate"):
             if all(permits):
+                moves.append(m)
+            continue
+        if m[0] == "move" and s["combat"] == "off":
+            if m in routes and all(permits):
                 moves.append(m)
             continue
         if not maneuver_allowed(m[0],s.get("maneuvered",False),s.get("recruited",False)):
@@ -792,6 +829,16 @@ def apply_ordinary(s, m, resolve, extras, city=None):
         for unit in sites[m[1]][2]:
             if unit[0] == m[2]:
                 unit[1] += 1
+    elif k == "move" and s["combat"] == "off":
+        _,src,dst,kid = m
+        home = sites[src]
+        army = home[2]
+        unit = army.pop([u[0] for u in army].index(kid))
+        if not home[1] and not army:
+            home[0] = 0
+        sites[dst] = [p,0,[unit]]
+        s["progress"]["active"].pop(str(kid))
+        s["mobile"].pop(str(kid))
     elif k == "farm":
         for ext in extras:
             ext["apply"](s,m)
@@ -850,6 +897,8 @@ def after_production_discard(s,city):
             fail("progress did not restore turn")
 
 def after_roll(s,white,extras,city):
+    if "progressActor" in s and s["combat"] == "off":
+        s["mobile"] = dict(s["progress"]["active"])
     p = s["p"]
     if s["die"] == 7:
         # Count debts once, after the event and any iron income.

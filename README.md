@@ -54,7 +54,7 @@ Each matching tile pays **every adjacent building**. A settlement gives one reso
 
 [Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own prices, eligibility checks and effects. Fixed fixtures retain their previous overlays, harvest and one credit per owner when using a terrain overlay.
 
-Standard pack revision 15 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Player games store six resource slots in wood, stone, brick, iron, grain and wool order. The iron slot stays zero when disabled.
+Standard pack revision 16 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Player games store six resource slots in wood, stone, brick, iron, grain and wool order. The iron slot stays zero when disabled.
 
 ## Trade
 
