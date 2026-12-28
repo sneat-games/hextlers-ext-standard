@@ -63,6 +63,8 @@ finish("standard",[],10)
 finish("expansion",[],13)
 finish("standard",[4],4)
 finish("expansion",[30],30)
+finish("expansion",[{"untilWon":13}],13)
+finish("standard",[{"untilWon":10}],10)
 results = outcomes()
 `
 	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "goals.star", fixture, kernel)
@@ -126,6 +128,20 @@ def edit_setup(s):
 def edit_event(s,red,event):
     city_event(s,red,event)
     s["goal"] = 13.0
+def change_setup(s):
+    init_city(s)
+    s["untilWon"] = True
+def change_event(s,red,event):
+    city_event(s,red,event)
+    s.pop("untilWon")
+def change_policy(starting):
+    city = provider()
+    if starting:
+        city["setup"] = change_setup
+        play(None,"start",["expansion","off",2,"place",12],yes,None,None,[],city)
+    else:
+        city["event"] = change_event
+        play(opened({"untilWon":13}),"roll",[1,6,6],yes,campaign,resolve,[],city)
 def bad_provider(starting):
     city = provider()
     if starting:
@@ -142,7 +158,7 @@ def bad_provider(starting):
 			t.Fatalf("%s: %v", script, err)
 		}
 	}
-	for _, x := range []string{"-1", "None", "10.0", "True", `"10"`, "[10]"} {
+	for _, x := range []string{"-1", "None", "10.0", "True", `"10"`, "[10]", `{"untilWon":True}`, `{"untilWon":3}`, `{"untilWon":10,"x":1}`} {
 		reject(fmt.Sprintf(`play(None,"start",["standard","off",2,"place",%s],yes,None,None)`, x), "bad victory goal")
 	}
 	reject(`play(None,"start",["standard","off",2,"skip",10],yes,None,None)`, "bad start")
@@ -151,6 +167,8 @@ def bad_provider(starting):
 	reject("edited_action()", "changed victory goal")
 	reject("bad_provider(True)", "changed victory goal")
 	reject("bad_provider(False)", "changed victory goal")
+	reject("change_policy(True)", "changed victory goal")
+	reject("change_policy(False)", "changed victory goal")
 }
 
 // Audit independently of the executable comparison rows. The kernel's
@@ -201,5 +219,47 @@ func TestVictoryProofs(t *testing.T) {
 'Discard.farmBeforeDebt' does not depend on any axioms`
 	if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 		t.Fatalf("Unexpected goal proof dependencies:\n%s", out)
+	}
+}
+
+// specscore:verifies feature/local-match#ac:victory
+func TestRaceVictory(t *testing.T) {
+	th := &starlark.Thread{Name: "race"}
+	kernel, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fixture = mockCity + turnHelpers + `
+def boundary():
+    s = opened({"untilWon":13})
+    for turn in [48,49,9999]:
+        s["turn"] = turn
+        command(s,"roll",[1,1,6])
+        select(s,["wait"])
+        if s["won"] or s["turn"] != turn+1:
+            fail("arbitrary turn cutoff")
+    for score,expected in [([0,13,13],0),([0,13,14],2),([0,1,0],1)]:
+        s["score"] = score
+        finish_move(s,provider(),False,13)
+        if s["won"] != expected:
+            fail("race result",score)
+boundary()
+results = [race_winner([0,high]+[other]*(n-1),goal)
+    for goal in range(4,31) for n in range(2,5)
+    for high in [goal-1,goal,goal+1] for other in [0,1,high]]
+`
+	g, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "race.star", fixture, kernel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := model(t, "race")[3:]
+	got := g["results"].(*starlark.List)
+	if got.Len() != len(want) || got.Len() != 27*3*3*3 {
+		t.Fatal("wrong race matrix size")
+	}
+	for i, result := range want {
+		if got.Index(i).String() != result {
+			t.Fatalf("race %d: want %s, got %v", i, result, got.Index(i))
+		}
 	}
 }
