@@ -373,6 +373,17 @@ def useTimber (count wood : Nat) (spend : Bool) : Nat × Nat :=
   if spend && (timberChoice count wood).2 then (0,wood+2) else (count,wood)
 
 -- specscore:formalizes feature/local-match#req:maneuver
+def knightStep (active eligible linked emptySite : Bool) : Bool :=
+  active && eligible && linked && emptySite
+
+theorem cannotRepeatMove (active linked emptySite : Bool) :
+    knightStep active false linked emptySite = false := by simp [knightStep]
+
+theorem mustReachEmptySite (a e linked emptySite : Bool)
+    (h : knightStep a e linked emptySite = true) : linked = true ∧ emptySite = true := by
+  simp [knightStep] at h
+  exact ⟨h.1.2, h.2⟩
+
 def canAct (kind : String) (moved recruited : Bool) : Bool :=
   match kind with
   | "move" | "attack" | "capture" | "defeat" => !(moved || recruited)
@@ -447,9 +458,13 @@ def pairs (enabled : List Nat) (t : Terms) : Bool :=
 
 def bankLot (prices : List Nat) (t : Terms) : Bool :=
   let pay := t.1.zipIdx.filter (·.1 != 0)
-  match pay with
-  | [(qty,i)] => prices[i]? == some qty && t.2.sum == 1
-  | _ => false
+  match pay, t.2.filter (· != 0) with
+  | [(qty,i)], [count] => qty == (prices[i]?.getD 0) * count
+  | _, _ => false
+
+theorem bulkRate (quantity : Nat) :
+    bankLot [4] ([4 * (quantity+1),0],[0,quantity+1]) = true := by
+  simp [bankLot, List.zipIdx, show 4 * (quantity+1) ≠ 0 by omega]
 
 def balance (held paid received : Nat) := held - paid + received
 
@@ -459,8 +474,16 @@ def adjust (hand give take : Basket) : Basket :=
 theorem conservation (a b g r : Nat) (h : g ≤ a) (k : r ≤ b) :
     balance a g r + balance b r g = a + b := by unfold balance; omega
 
+def flexible (enabled mine : Basket) (t : Terms) (g r : Nat) : Bool :=
+  let side := fun (n : Nat) (b : Basket) =>
+    if n == 0 then basket enabled b else n <= 99 && b == List.replicate 9 0
+  let spare := (enabled.filter (fun i => t.2[i]?.getD 0 == 0)).map (fun i => mine[i]?.getD 0)
+  (g + r > 0) && side g t.1 && side r t.2 && affordable mine t.1 &&
+    spare.sum >= g && (r == 0 || enabled.any (fun i => t.1[i]?.getD 0 == 0))
+
 structure Offer where
   terms : Terms
+  flex : Option (Nat × Nat) := none
   peers : List Nat
   -- A missing entry is pending. A recorded none is a pass or withdrawal.
   replies : List (Nat × Option Terms) := []
@@ -479,6 +502,7 @@ structure State where
 
 inductive Command where
   | bank (t : Terms)
+  | invite (t : Terms) (seats : List Nat) (give take : Nat)
   | send (t : Terms) (seats : List Nat)
   | reply (p : Nat) (t : Terms)
   | pass (p : Nat)
@@ -501,6 +525,10 @@ def valid (s : State) (c : Command) : Option State := do
   | none, .bank t =>
     guard (pairs s.enabled t && affordable mine t.1 && bankLot s.prices t)
     return commit s 0 t
+  | none, .invite t ps g r =>
+    guard (s.sent < 3 && !ps.isEmpty && ps.eraseDups == ps && ps.all (eligible s))
+    guard (flexible s.enabled mine t g r)
+    return {s with sent := s.sent + 1, offer := some {terms := t, peers := ps, flex := some (g,r)}}
   | none, .send t ps =>
     guard (s.sent < 3 && !ps.isEmpty && ps.eraseDups == ps && ps.all (eligible s))
     guard (pairs s.enabled t && affordable mine t.1)
@@ -562,6 +590,12 @@ theorem usedPartner (s : State) (p : Nat) (h : p ∈ s.used) :
 
 theorem offerCeiling (s : State) (t : Terms) (ps : List Nat) (h : 3 ≤ s.sent) :
     valid s (.send t ps) = none := by
+  unfold valid
+  cases s.hands[s.active]? <;> cases s.offer <;>
+    simp [Nat.not_lt.mpr h, guard]
+
+theorem inviteCeiling (s : State) (t : Terms) (ps : List Nat) (g r : Nat) (h : 3 ≤ s.sent) :
+    valid s (.invite t ps g r) = none := by
   unfold valid
   cases s.hands[s.active]? <;> cases s.offer <;>
     simp [Nat.not_lt.mpr h, guard]

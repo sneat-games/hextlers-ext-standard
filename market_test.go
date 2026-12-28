@@ -26,8 +26,8 @@ func marketCases(t *testing.T) []string {
 	}
 	lean("-o", filepath.Join(dir, "Standard.olean"), "pack/Standard.lean")
 	rows := lean("MarketCases.lean")
-	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling expiry")
-	if len(rows) != len(names)+1152 {
+	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling inviteCeiling expiry")
+	if len(rows) != len(names)+1173 {
 		t.Fatalf("got %d lines", len(rows))
 	}
 	for i, n := range names {
@@ -203,6 +203,13 @@ def snapshot_consent():
     if s["bank"][1] != [initial[0]-1,initial[1]+1]+initial[2:]:
         fail("approved terms changed")
 def mixed_basket():
+    for homes, rate in [([],4), ([[37,1,2]],3), ([[6,1,1]],2)]:
+        for count in (2,3):
+            s = market_start(homes)
+            s["bank"][1][0] = 12
+            submit(s,["bank",13,wood(rate*count),[0,count,0,0,0,0,0,0,0]])
+            if s["bank"][1][:2] != [12-rate*count,4+count]:
+                fail("wrong bulk price")
     s = market_start([])
     s["bank"][2][2] = 4
     give, take = [2,1,0,0,0,0,0,0,0], [0,0,4,0,0,0,0,0,0]
@@ -286,6 +293,13 @@ def finished():
 	}
 	for _, tc := range []struct{ script, want string }{
 		{`exchange_bank()`, ""},
+		{`command(live(),"market",["offer",9,[0.0]*9,stone,[2],[1,0]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(0),stone,[2],[True,0]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(0),stone,[2],[-1,0]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(0),stone,[2],[1]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(0),stone,[2],1])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,wood(1),stone,[2],[0,0]])`, "unavailable terms"},
+		{`command(live(),"market",["offer",9,[1,1,1,0,1,1,0,0,0],wood(0),[2],[0,1]])`, "unavailable terms"},
 		{`snapshot_consent()`, ""},
 		{`mixed_basket()`, ""},
 		{`base_resources()`, ""},

@@ -19,13 +19,13 @@ def progress_offers(s):
     if "progress" in s:
         active = s["progress"]["active"]
         out.extend([["activate",v,kid] for v,(owner,_,army) in enumerate(s["sites"]) if owner == s["p"]
-                    for kid,_ in army if kid not in active and s["bank"][owner][4] > 0])
+                    for kid,_ in army if str(kid) not in active and s["bank"][owner][4] > 0])
     return out
 
 def progress_apply(s,m):
     if m[0] == "activate":
         s["bank"][s["p"]][4] -= 1
-        s["progress"]["active"].append(m[2])
+        s["progress"]["active"][str(m[2])] = True
     else:
         city_apply(s,m)
 
@@ -57,7 +57,7 @@ def finish_opening(s):
 def progress_policy(s,op,arg):
     if op == "init":
         s["progress"] = {"order":arg,"choices":[],"points":[0]*len(s["score"]),"samples":[],"events":[],
-                         "active":[],"expiries":0}
+                         "active":{},"expiries":0}
         s["revealed"] = [[] for _ in s["score"]]
         return
     progress = s["progress"]
@@ -285,9 +285,35 @@ def activation_case():
     bank = s["bank"][1][:]
     progress_command(s,"step",s["menu"].index(move))
     bank[4] -= 1
-    if (s["progress"]["active"] != [1] or move in s["menu"] or s["bank"][1] != bank or
+    if (s["progress"]["active"] != {"1":True} or move in s["menu"] or s["bank"][1] != bank or
         s["turn"] != 1 or s["die"] != 6 or s["p"] != 1):
         fail("activation did not run once or preserve the action phase")
+
+    if knight_routes(s):
+        fail("new activation allowed an immediate move")
+
+def movement_case():
+    s = open_decks()
+    finish_opening(s)
+    advance(s)
+    s["sites"] = [[0,0,[]] for _ in s["sites"]]
+    s["sites"][0],s["sites"][1],s["sites"][2] = [1,1,[[1,2]]],[1,1,[]],[1,0,[[2,1]]]
+    s["sites"][4],s["sites"][6] = [2,1,[]],[2,0,[[3,1]]]
+    s["roads"] = [[i,i+1,1] for i in range(7)]+[[3,6,1],[0,8,2],[0,2,1]]
+    s["progress"]["active"] = {"1":True,"3":True}
+    progress_command(s,"roll",[3,3,6])
+    m = ["move",0,3,1]
+    if knight_routes(s) != [m]:
+        fail("knight routes",knight_routes(s))
+    progress_command(s,"step",s["menu"].index(m))
+    if (s["sites"][0] != [1,1,[]] or s["sites"][3] != [1,0,[[1,2]]] or
+        s["progress"]["active"] != {"3":True}):
+        fail("knight transfer")
+    s["roads"].append([3,9,1])
+    s["menu"] = menu(s,yes,None,[],selected_city())
+    progress_command(s,"step",s["menu"].index(["activate",3,1]))
+    if knight_routes(s):
+        fail("second move after reactivation")
 
 def setup_farms(s):
     s["farms"],s["farmSites"] = [0]*19,[-1]*19
@@ -390,6 +416,7 @@ func TestProgressTurn(t *testing.T) {
 rows = phase_cases()+award_cases()
 ordinary_examples()
 activation_case()
+movement_case()
 pillage_farm_case()
 compatibility()
 def check_samples():

@@ -542,10 +542,30 @@ def valid_pair(kinds,give,take):
     return (valid_basket(kinds,give) and valid_basket(kinds,take) and
             not any([give[i] and take[i] for i in kinds]))
 
+# An invitation can leave either basket unspecified. Only a concrete
+# reply can be accepted. Never read recipients' hands to form the offer.
+def flexible_terms(kinds, mine, give, take, flex):
+    if (type(flex) != "list" or len(flex) != 2 or not any(flex) or
+        not all([type(n) == "int" and n >= 0 and n <= 99 for n in flex])):
+        return False
+    for basket, count in [(give, flex[0]), (take, flex[1])]:
+        if count:
+            if basket != [0]*CARDS or not all([type(n) == "int" for n in basket]):
+                return False
+        elif not valid_basket(kinds, basket):
+            return False
+    spare = 0
+    for i in kinds:
+        if not take[i]:
+            spare += mine[i]
+    return (affordable(mine, give) and spare >= flex[0] and
+            (not flex[1] or any([not give[i] for i in kinds])))
+
 def bank_price(rates,give,take):
     paid = [i for i,n in enumerate(give) if n]
-    return (len(paid) == 1 and give[paid[0]] == rates[paid[0]] and
-            [n for n in take if n] == [1])
+    requested = [n for n in take if n]
+    return (len(paid) == 1 and len(requested) == 1 and
+            give[paid[0]] == rates[paid[0]] * requested[0])
 
 def wallet(s,p):
     return s["bank"][p] + (s["goods"][p] if "goods" in s else [0]*3)
@@ -617,14 +637,17 @@ def trade(s,arg,extras,city):
         fail("trade unavailable")
     market, p = s["market"], s["p"]
     cmd, rev = arg[:2]
-    sizes = {"bank":4,"offer":5,"reply":5,"pass":3,"accept":3,"cancel":2}
+    sizes = {"bank":4,"offer":6 if len(arg) == 6 else 5,"reply":5,"pass":3,"accept":3,"cancel":2}
     if type(cmd) != "string" or sizes.get(cmd) != len(arg) or type(rev) != "int" or rev != market["rev"]:
         fail("invalid or stale trade")
     offer, kinds = market["offer"], market["kinds"]
     peer = 0
     if cmd in ("bank","offer"):
         give, take = arg[2:4]
-        if offer != None or not valid_pair(kinds,give,take) or not affordable(wallet(s,p),give):
+        mine = wallet(s,p)
+        valid = (flexible_terms(kinds,mine,give,take,arg[5]) if len(arg) == 6 else
+                 valid_pair(kinds,give,take) and affordable(mine,give))
+        if offer != None or not valid:
             fail("unavailable terms")
         if cmd == "offer":
             peers = arg[4]
@@ -633,6 +656,8 @@ def trade(s,arg,extras,city):
                 fail("unavailable audience")
             market["sent"] += 1
             market["offer"] = {"give":give[:],"take":take[:],"peers":peers[:],"replies":{}}
+            if len(arg) == 6:
+                market["offer"]["flex"] = arg[5][:]
             return
         if not bank_price(port_rates(s,market,city),give,take):
             fail("wrong bank price")
@@ -673,6 +698,37 @@ def trade(s,arg,extras,city):
         market["used"].append(peer)
     market["offer"] = None
 
+# specscore:implements feature/local-match#req:maneuver
+def knight_routes(s):
+    if s["combat"] != "off" or not s.get("mobile"):
+        return []
+    p, sites = s["p"], s["sites"]
+    active = s["progress"]["active"]
+    roads = {}
+    for a,b,owner in s["roads"]:
+        if owner == p:
+            roads.setdefault(a,[]).append(b)
+            roads.setdefault(b,[]).append(a)
+    moves = []
+    for src,(owner,_,army) in enumerate(sites):
+        if owner != p or src not in roads:
+            continue
+        ready = [kid for kid,_ in army if str(kid) in s["mobile"] and active.get(str(kid))]
+        if not ready:
+            continue
+        seen, queue = {src: True}, [src]
+        for i in range(len(roads)):
+            if i >= len(queue):
+                break
+            for dst in roads[queue[i]]:
+                if dst in seen or sites[dst][0] not in (0,p):
+                    continue
+                seen[dst] = True
+                queue.append(dst)
+                if not sites[dst][0]:
+                    moves.extend([["move",src,dst,kid] for kid in ready])
+    return moves
+
 def menu(s, ask, campaign, extras, city=None):
     if s.get("discard",0):
         return discard_menu(wallet(s,s["p"]))
@@ -701,6 +757,8 @@ def menu(s, ask, campaign, extras, city=None):
             else:
                 fail("invalid city offer")
             options.append(m)
+    routes = knight_routes(s)
+    options.extend(routes)
     moves = []
     farm = "on" if s.get("farm",False) else "off"
     for m in options:
@@ -712,6 +770,10 @@ def menu(s, ask, campaign, extras, city=None):
             fail("invalid permit")
         if m[0] in ("improve","wall","activate"):
             if all(permits):
+                moves.append(m)
+            continue
+        if m[0] == "move" and s["combat"] == "off":
+            if m in routes and all(permits):
                 moves.append(m)
             continue
         if not maneuver_allowed(m[0],s.get("maneuvered",False),s.get("recruited",False)):
@@ -767,6 +829,16 @@ def apply_ordinary(s, m, resolve, extras, city=None):
         for unit in sites[m[1]][2]:
             if unit[0] == m[2]:
                 unit[1] += 1
+    elif k == "move" and s["combat"] == "off":
+        _,src,dst,kid = m
+        home = sites[src]
+        army = home[2]
+        unit = army.pop([u[0] for u in army].index(kid))
+        if not home[1] and not army:
+            home[0] = 0
+        sites[dst] = [p,0,[unit]]
+        s["progress"]["active"].pop(str(kid))
+        s["mobile"].pop(str(kid))
     elif k == "farm":
         for ext in extras:
             ext["apply"](s,m)
@@ -825,6 +897,8 @@ def after_production_discard(s,city):
             fail("progress did not restore turn")
 
 def after_roll(s,white,extras,city):
+    if "progressActor" in s and s["combat"] == "off":
+        s["mobile"] = dict(s["progress"]["active"])
     p = s["p"]
     if s["die"] == 7:
         # Count debts once, after the event and any iron income.
