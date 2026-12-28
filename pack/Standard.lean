@@ -373,6 +373,17 @@ def useTimber (count wood : Nat) (spend : Bool) : Nat × Nat :=
   if spend && (timberChoice count wood).2 then (0,wood+2) else (count,wood)
 
 -- specscore:formalizes feature/local-match#req:maneuver
+def knightStep (active eligible linked emptySite : Bool) : Bool :=
+  active && eligible && linked && emptySite
+
+theorem cannotRepeatMove (active linked emptySite : Bool) :
+    knightStep active false linked emptySite = false := by simp [knightStep]
+
+theorem mustReachEmptySite (a e linked emptySite : Bool)
+    (h : knightStep a e linked emptySite = true) : linked = true ∧ emptySite = true := by
+  simp [knightStep] at h
+  exact ⟨h.1.2, h.2⟩
+
 def canAct (kind : String) (moved recruited : Bool) : Bool :=
   match kind with
   | "move" | "attack" | "capture" | "defeat" => !(moved || recruited)

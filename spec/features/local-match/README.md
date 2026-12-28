@@ -141,7 +141,9 @@ On rotation use only the seat’s public card count to decide whether to start a
 
 #### REQ: maneuver
 
-A placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
+Without Conquestor, in a Cities game with progress decks, each knight active when the roll resolves may move once along a chain of owned roads. Friendly homes and knights permit passage. Opposing pieces stop the route. Stop only at an empty intersection, retaining the ID and rank, and deactivate. Spending grain to ready a knight cannot grant another move this turn.
+
+With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
 #### REQ: dice
 
