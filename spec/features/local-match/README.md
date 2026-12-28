@@ -99,7 +99,7 @@ Iron World adds one iron to the city upgrade and recruitment prices. Promotion n
 
 #### REQ: ports
 
-The active player needs one stone. Before placing a settlement, they can see which coastal sites would let them pay less wood. In player games expose eight non-overlapping coastal ports in clockwise order. Each entry in `market.ports` is a pair of ascending site IDs followed by the payment kind, or −1 for generic.
+The active player needs one stone. Before placing a settlement, they can see which coastal sites would let them pay less wood. In player games expose eight non-overlapping coastal ports in clockwise order. A [dealt island](#req-dealt) replaces this table with its own nine. Each entry in `market.ports` is a pair of ascending site IDs followed by the payment kind, or −1 for generic.
 
 | Edge | Specialty |
 |---|---|
@@ -260,7 +260,7 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 ### AC: dealt
 
-**Given** three dealt islands in both presets with Farm and Iron World on and off, **when** starting a match, **then** Lean and Starlark agree on every field, number, odds count, opening site order and port. Each port lies on exactly one tile. **When** exchanging the numbers of any two tiles, **then** both accept or refuse the same exchanges. Reject missing, surplus, mistyped and unknown pieces, a numbered desert and an unnumbered field.
+**Given** three dealt islands in both presets with Farm and Iron World on and off, **when** starting a match, **then** Lean and Starlark agree on every field, number, odds count, opening site order and port. Each port lies on exactly one tile. The Standard robber starts on the dealt desert, or off the board with Iron World. Decks are prepared once the island is final. Later changes to the caller's lists never reach the match. **When** exchanging the numbers of any two tiles, **then** both accept or refuse the same exchanges. Reject missing, surplus, mistyped and unknown pieces, a numbered desert and an unnumbered field.
 
 ### AC: placement
 

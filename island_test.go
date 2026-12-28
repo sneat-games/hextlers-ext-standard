@@ -140,6 +140,9 @@ def coast(s,site):
 
 def dealt(mode,farm):
     out = []
+    ends = [v for a,b,_ in island(mode,farm,False,choice(*BOARDS[0]))["market"]["ports"] for v in (a,b)]
+    if len({v: True for v in ends}) != 18 or any([ends[i] >= ends[i+1] for i in range(0,18,2)]):
+        fail("dealt ports must be ascending and disjoint")
     for fields,labels,kinds in BOARDS:
         for iron in [False,True]:
             s = island(mode,farm,iron,choice(fields,labels,kinds))
@@ -199,6 +202,9 @@ func TestDealtIslands(t *testing.T) {
 					t.Fatal(err)
 				}
 				rows := got.(*starlark.List)
+				if want[0] != "true" {
+					t.Fatal("a dealt port is not on the coast")
+				}
 				if rows.Len() != len(want) || len(want) != 1+3*(2*5+1) {
 					t.Fatal(rows.Len(), len(want))
 				}
@@ -209,6 +215,45 @@ func TestDealtIslands(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// specscore:verifies feature/local-match#ac:dealt
+func TestDealtProfiles(t *testing.T) {
+	th, names := dealtRules(t, "standard")
+	_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "profiles.star", `
+def robbers():
+    for board in BOARDS:
+        for iron in [False,True]:
+            asked = choice(board[0],board[1],board[2][:])
+            s = play(None,"start",["standard","off",3,"place",{"untilWon":10},asked,"robber"],yes,None,None,packs(False,iron))
+            if s["robber"] != (-1 if iron else board[0].index(-1)) or not s["robberOnline"]:
+                fail("robber left the dealt desert",s["robber"])
+            # The caller keeps its lists. Changing them must not reach the match.
+            before = str([s["terrain"],s["market"]["ports"]])
+            asked[1][0][0],asked[1][0][1] = 9,99
+            asked[2][0] = 9
+            if str([s["terrain"],s["market"]["ports"]]) != before:
+                fail("match shares the caller's island")
+
+def decks():
+    for board in BOARDS:
+        for iron in [False,True]:
+            city, seen = provider(), []
+            def progress(s,op,orders):
+                seen.append([[t[:] for t in s["terrain"]],op,orders])
+                s["progress"],s["cards"] = {},[0]*len(s["score"])
+            city["progress"] = progress
+            orders = [list(range(18)) for _ in range(3)]
+            s = play(None,"start",["expansion","off",3,"place",{"untilWon":13},choice(*board),orders],yes,None,None,packs(False,iron),city)
+            if seen != [[s["terrain"],"init",orders]]:
+                fail("decks were dealt before the island was final")
+
+robbers()
+decks()
+`, names)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
