@@ -252,7 +252,7 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 ### AC: victory
 
-**Given** each mode, **when** a player game starts with the fifth argument omitted, **then** the target is 10 in Standard and 13 in Cities & Knights. Check every integer from 0 through 31 and reject nonintegers and malformed profiles. Verify that every accepted goal starts normal placement and remains fixed through play. Reject attempted edits at setup and on a roll.
+**Given** each mode, **when** a player game starts with the fifth argument omitted, **then** the target is 10 in Standard and 13 in Cities & Knights. Check every integer from 0 through 31 and reject noninteger targets (both bare and inside the tag), malformed tags and malformed profiles. Verify that every accepted goal starts normal placement and remains fixed through play. Reject attempted edits at setup and on a roll.
 
 **Given** each accepted target and two to four players, **when** the leading score is one below, equal to or one above the target, **then** Lean and Starlark agree on play continuing, winner or draw. Include single survivors, tied leaders, ordinary actions and the final End turn. Verify a city upgrade at both defaults and custom targets via the menu. For tagged goals check ties continue, a single survivor wins and play continues well beyond turn 24 × N.
 
