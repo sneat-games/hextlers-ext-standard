@@ -542,10 +542,30 @@ def valid_pair(kinds,give,take):
     return (valid_basket(kinds,give) and valid_basket(kinds,take) and
             not any([give[i] and take[i] for i in kinds]))
 
+# An invitation can leave either basket unspecified. Only a concrete
+# reply can be accepted. Never read recipients' hands to form the offer.
+def flexible_terms(kinds, mine, give, take, flex):
+    if (type(flex) != "list" or len(flex) != 2 or not any(flex) or
+        not all([type(n) == "int" and n >= 0 and n <= 99 for n in flex])):
+        return False
+    for basket, count in [(give, flex[0]), (take, flex[1])]:
+        if count:
+            if basket != [0]*CARDS or not all([type(n) == "int" for n in basket]):
+                return False
+        elif not valid_basket(kinds, basket):
+            return False
+    spare = 0
+    for i in kinds:
+        if not take[i]:
+            spare += mine[i]
+    return (affordable(mine, give) and spare >= flex[0] and
+            (not flex[1] or any([not give[i] for i in kinds])))
+
 def bank_price(rates,give,take):
     paid = [i for i,n in enumerate(give) if n]
-    return (len(paid) == 1 and give[paid[0]] == rates[paid[0]] and
-            [n for n in take if n] == [1])
+    requested = [n for n in take if n]
+    return (len(paid) == 1 and len(requested) == 1 and
+            give[paid[0]] == rates[paid[0]] * requested[0])
 
 def wallet(s,p):
     return s["bank"][p] + (s["goods"][p] if "goods" in s else [0]*3)
@@ -617,14 +637,17 @@ def trade(s,arg,extras,city):
         fail("trade unavailable")
     market, p = s["market"], s["p"]
     cmd, rev = arg[:2]
-    sizes = {"bank":4,"offer":5,"reply":5,"pass":3,"accept":3,"cancel":2}
+    sizes = {"bank":4,"offer":6 if len(arg) == 6 else 5,"reply":5,"pass":3,"accept":3,"cancel":2}
     if type(cmd) != "string" or sizes.get(cmd) != len(arg) or type(rev) != "int" or rev != market["rev"]:
         fail("invalid or stale trade")
     offer, kinds = market["offer"], market["kinds"]
     peer = 0
     if cmd in ("bank","offer"):
         give, take = arg[2:4]
-        if offer != None or not valid_pair(kinds,give,take) or not affordable(wallet(s,p),give):
+        mine = wallet(s,p)
+        valid = (flexible_terms(kinds,mine,give,take,arg[5]) if len(arg) == 6 else
+                 valid_pair(kinds,give,take) and affordable(mine,give))
+        if offer != None or not valid:
             fail("unavailable terms")
         if cmd == "offer":
             peers = arg[4]
@@ -633,6 +656,8 @@ def trade(s,arg,extras,city):
                 fail("unavailable audience")
             market["sent"] += 1
             market["offer"] = {"give":give[:],"take":take[:],"peers":peers[:],"replies":{}}
+            if len(arg) == 6:
+                market["offer"]["flex"] = arg[5][:]
             return
         if not bank_price(port_rates(s,market,city),give,take):
             fail("wrong bank price")
