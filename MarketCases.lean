@@ -12,6 +12,7 @@ import Lean.Data.Json
 #print axioms Market.noAssent
 #print axioms Market.usedPartner
 #print axioms Market.offerCeiling
+#print axioms Market.inviteCeiling
 #print axioms Market.expiry
 
 namespace Market
@@ -21,6 +22,7 @@ def cmd (r : Nat) (c : Command) :=
   let build := fun (name : String) (args : List Json) => toJson ([toJson name,toJson r] ++ args)
   match c with
   | .bank t => build "bank" [toJson t.1,toJson t.2]
+  | .invite t ps g n => build "offer" [toJson t.1,toJson t.2,toJson ps,toJson (g,n)]
   | .send t ps => build "offer" [toJson t.1,toJson t.2,toJson ps]
   | .reply p t => build "reply" [toJson p,toJson t.1,toJson t.2]
   | .pass p => build "pass" [toJson p]
@@ -32,7 +34,7 @@ def snapshot (s : State) : Json :=
     | none => Json.null
     | some o =>
       let replies := Json.mkObj (o.replies.map fun (p,t) => (toString p,toJson t))
-      Json.mkObj [("give",toJson o.terms.1),("take",toJson o.terms.2),
+      Json.mkObj <| (o.flex.toList.map (fun x => ("flex",toJson x))) ++ [("give",toJson o.terms.1),("take",toJson o.terms.2),
         ("peers",toJson o.peers),("replies",replies)]
   toJson [toJson s.rev,toJson s.sent,toJson s.used,offer,toJson s.hands]
 
@@ -81,12 +83,25 @@ def cases : IO Unit := do
     let s ← initial [(v,1,1)]
     let _ ← run s (.bank (units k 3,units 2 1))
     let _ ← run s (.bank (units k 2,units 2 1))
-  let s ← initial []
+  let port ← initial [(6,1,1)]
+  let _ ← run port (.bank (units 0 4,units 1 2))
+  let _ ← initial []
   let empty := units 0 0
   let wood := units 0 1
   let stone := units 1 1
   let mixed := ([1,0,0,1,1,0,1,0,1],[0,1,1,0,0,1,0,1,0])
   let direct := (wood,stone)
+  for (t,g,r) in [((empty,empty),0,0),((empty,stone),13,0),((wood,empty),0,100),
+                  ((empty,stone),2,0),((wood,empty),0,2),(direct,1,1)] do
+    let table ← initial []
+    let _ ← run table (.invite t [2] g r)
+  let s ← initial []
+  let invited ← run s (.invite (empty,empty) [2,3] 1 1)
+  let _ ← run invited (.accept 2)
+  let _ ← run invited (.reply 2 (empty,stone))
+  let agreed ← run invited (.reply 2 direct)
+  let _ ← run agreed (.accept 2)
+  let s ← initial []
   let request := (wood,units 7 2)
   let expensive := (units 0 6,stone)
   for t in [(empty,stone),(wood,empty),(wood,wood),(wood,units 1 100),
