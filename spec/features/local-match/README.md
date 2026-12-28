@@ -55,6 +55,14 @@ A placed start may supply the sixth argument `[policy, ordinal, resource]` after
 
 Apply provider overlays to the base layout first. For Random, Corner or Center, exchange the entire terrain and number pair at index 9 with the selected tile. Keep the desert unnumbered or the iron mountain on seven. Replacement instead makes tile 9 an ordinary resource tile numbered five. Reject replacement with Iron World. Keep the selected number fixed. If two neighbours have equal numbers or both have a six or eight, exchange the numbers of the first pair of other tiles that restores both constraints. Search pairs in ascending index order, smaller index first. Keep resources in place during this repair. Finalize odds before city setup and the placement menu. Preserve the same ordered sites and roads and add no new match state fields.
 
+#### REQ: dealt
+
+A player likes an island they dealt before the game and wants to play that exact board. In place of a policy, the sixth argument may be `["dealt", tiles, ports]`. `tiles` lists all nineteen `[resource, number]` pairs in tile index order. `ports` lists nine payment kinds.
+
+Accept only the ordinary set of pieces. There are four wood, four grain, four wool, three stone, three brick and one desert `[-1,0]`. The numbers are one 2, one 12 and two each of 3 to 6 and 8 to 11. The ports are wood, stone, brick, grain and wool once each and four generic ports of −1. Adjacent tiles must not share a number or both have a six or eight. Reject every other list, wrong length, boolean and non-integer with the same error as any bad island choice. Never repair or reorder a dealt island.
+
+The nine ports replace the eight of the base island. In list order they lie on the edges 16–21, 3–7, 1–4, 6–10, 20–26, 37–42, 49–53, 48–51 and 38–43. Endpoints are written in ascending order. No two ports share a site. Iron World turns the dealt desert into its mountain numbered seven, wherever it lies, and adds no iron port. Everything after the island choice is unchanged. Add no new match state fields.
+
 #### REQ: placement
 
 Start player games and their replays with `[mode,combat,N,"place",goal,island]` on an empty board. For new Standard games append `"robber"` as the seventh argument. The expansion uses its own deck argument. The shorter forms may omit the island or both the island and goal. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of fifteen pieces. Rank offered sites by number of adjacent resource tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
@@ -249,6 +257,10 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: island
 
 **Given** both presets with Farm on and off, **when** selecting all 19 random ordinals, all six corner ordinals and Center with and without Iron World, plus all five replacements without Iron World, **then** Lean and Starlark agree on every field, number, odds count and opening site order. Verify the pinned tile, terrain and number counts, city setup order, absence of adjacent equal tokens or pairs from {6, 8}, and compatibility of both omitted-choice starts. Reject malformed choices, replacement with Iron World and a mutation that moves the pinned seven.
+
+### AC: dealt
+
+**Given** three dealt islands in both presets with Farm and Iron World on and off, **when** starting a match, **then** Lean and Starlark agree on every field, number, odds count, opening site order and port. Each port lies on exactly one tile. **When** exchanging the numbers of any two tiles, **then** both accept or refuse the same exchanges. Reject missing, surplus, mistyped and unknown pieces, a numbered desert and an unnumbered field.
 
 ### AC: placement
 

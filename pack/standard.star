@@ -144,6 +144,34 @@ def island_choice(choice,iron):
         return 9,resource
     fail("bad start island")
 
+# A dealt island brings all nineteen tiles and its own nine ports.
+DEALT_PORTS = [[16,21],[3,7],[1,4],[6,10],[20,26],[37,42],[49,53],[48,51],[38,43]]
+DEALT_FIELDS = [-1]+[0]*4+[1]*3+[2]*3+[4]*4+[5]*4
+DEALT_TOKENS = sorted(TOKENS)
+
+def integers(values,count):
+    return type(values) == "list" and len(values) == count and all([type(v) == "int" for v in values])
+
+def is_dealt(choice):
+    return type(choice) == "list" and len(choice) == 3 and type(choice[0]) == "string" and choice[0] == "dealt"
+
+def dealt_island(s,choice):
+    _, fields, kinds = choice
+    if type(fields) != "list" or len(fields) != 19 or not all([integers(row,2) for row in fields]) or not integers(kinds,9):
+        fail("bad start island")
+    if (sorted([k for k,_ in fields]) != DEALT_FIELDS or sorted([n for _,n in fields]) != DEALT_TOKENS or
+        any([(k == -1) != (n == 0) for k,n in fields]) or sorted(kinds) != [-1,-1,-1,-1,0,1,2,4,5]):
+        fail("bad start island")
+    for i,(_,n) in enumerate(fields):
+        for j in range(i):
+            m = fields[j][1]
+            if (n == m or (n in (6,8) and m in (6,8))) and any([v in s["tiles"][i] for v in s["tiles"][j]]):
+                fail("bad start island")
+    # Iron World turns the desert into its mountain, wherever it was dealt.
+    s["terrain"] = [[3,7] if k == -1 and s["iron"] else [k,n] for k,n in fields]
+    s["odds"] = [6-magnitude(7-pip) if pip else 0 for _,pip in s["terrain"]]
+    return [site+[kinds[i]] for i,site in enumerate(DEALT_PORTS)]
+
 # First legal pair in index order, excluding the chosen tile. Lean finds
 # these pairs by search. Both the blank and the unique seven may border
 # any ordinary number, so moving either requires the same repairs.
@@ -516,11 +544,11 @@ def affordable(bank, price):
     return len(bank) == len(price) and all([n <= bank[i] for i,n in enumerate(price)])
 
 # specscore:implements feature/local-match#req:ports
-def new_market(s,city=None):
+def new_market(s,city=None,dealt=None):
     iron = s["iron"]
     kinds = [0,2,1,4,5] + ([3] if iron else []) + ([6,7,8] if "goods" in s else [])
     # Clockwise, with disjoint endpoints. A disabled specialty becomes generic.
-    ports = [[6,10,0],[15,20,4],[32,37,-1],[46,50,5],[49,53,2],
+    ports = dealt or [[6,10,0],[15,20,4],[32,37,-1],[46,50,5],[49,53,2],
              [43,47,1],[16,21,-1],[0,4,3 if iron else -1]]
     market = {"rev":0,"ports":ports,"kinds":kinds,"used":[],"sent":0,"offer":None}
     market["rates"] = port_rates(s,market,city)
@@ -1071,12 +1099,15 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         if progress and s["mode"] != "expansion":
             fail("progress requires placed expansion")
         if placing:
-            target,resource = island_choice(arg[5],"iron-world" in ids) if len(arg) >= 6 else (9,-1)
+            dealt = len(arg) >= 6 and is_dealt(arg[5])
+            target,resource = island_choice(arg[5],"iron-world" in ids) if len(arg) >= 6 and not dealt else (9,-1)
             begin_placement(s)
         if extras or "opening" in s:
             configure(s,extras,ids)
         if placing:
-            arrange_island(s,target,resource)
+            ports = dealt_island(s,arg[5]) if dealt else None
+            if not dealt:
+                arrange_island(s,target,resource)
             if robber:
                 robber_start(s)
         city = city_provider(s,city)
@@ -1092,7 +1123,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             city["progress"](s,"init",progress_orders(arg[6]))
             check_progress(s)
         if placing:
-            s["market"] = new_market(s,city)
+            s["market"] = new_market(s,city,ports)
             s["roller"],s["discard"],s["queue"] = 0,0,[]
             set_limits(s,city)
             s["menu"] = placement_menu(s)

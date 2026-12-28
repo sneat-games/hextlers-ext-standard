@@ -1016,7 +1016,64 @@ def examples : IO Unit := do
 
 end Robber
 
+-- specscore:formalizes feature/local-match#req:dealt
+-- An island dealt outside the game. The host supplies every tile and port.
+namespace Dealt
+
+def sites : List (Nat × Nat) :=
+  [(16,21),(3,7),(1,4),(6,10),(20,26),(37,42),(49,53),(48,51),(38,43)]
+
+def fields : List Int := [-1,0,0,0,0,1,1,1,2,2,2,4,4,4,4,5,5,5,5]
+def numbers : List Nat := [0,2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12]
+def payments : List Int := [-1,-1,-1,-1,0,1,2,4,5]
+
+def legal (kinds : List Int) (labels : List Nat) (ports : List Int) : Bool :=
+  kinds.mergeSort (· ≤ ·) == fields && labels.mergeSort (· ≤ ·) == numbers &&
+  ports.mergeSort (· ≤ ·) == payments &&
+  (kinds.zip labels).all (fun (k,n) => (k == -1) == (n == 0)) && Island.safe labels
+
+abbrev Board := List (Option Nat) × List Nat × List Market.Port
+
+def resolve (iron : Bool) (kinds : List Int) (labels : List Nat) (ports : List Int) : Option Board :=
+  if !legal kinds labels ports then none else some
+    (kinds.map (fun k => if k < 0 then (if iron then some 3 else none) else some k.toNat),
+     labels.map (fun n => if n == 0 && iron then 7 else n),
+     (sites.zip ports).map fun ((a,b),k) => (a,b,k))
+
+-- No home can stand on two ports.
+theorem disjointPorts : (sites.flatMap fun (a,b) => [a,b]).Nodup := by decide
+
+theorem refusesIllegal (iron : Bool) (kinds : List Int) (labels : List Nat) (ports : List Int)
+    (h : legal kinds labels ports = false) : resolve iron kinds labels ports = none := by
+  simp [resolve, h]
+
+def examples : List (List Int × List Nat × List Int) :=
+  [([5,1,2,4,0,4,0,0,5,2,1,5,4,1,4,2,0,5,-1],[4,6,3,10,11,4,9,8,12,5,11,6,9,10,3,5,2,8,0],[-1,-1,4,-1,1,0,-1,2,5]),
+   ([2,2,0,1,2,4,0,1,-1,4,4,0,1,5,4,0,5,5,5],[8,10,6,12,11,9,4,2,0,5,11,3,9,3,4,10,8,5,6],[-1,1,4,0,-1,-1,-1,5,2]),
+   ([4,4,4,1,2,0,0,1,5,1,5,2,-1,0,2,4,0,5,5],[11,12,9,4,6,5,10,8,3,11,4,8,0,10,9,3,5,2,6],[-1,0,2,-1,1,-1,5,-1,4])]
+
+def coastal (site : Nat × Nat) : Bool :=
+  ((tiles.flatMap sides).filter (· == site)).length == 1
+
+def showDealt : IO Unit := do
+  IO.println (sites.all coastal)
+  for (kinds,labels,ports) in examples do
+    for iron in [false,true] do
+      let some (land,pips,market) := resolve iron kinds labels ports | throw (IO.userError "illegal example")
+      IO.println (land.map fun k => (k.map Int.ofNat).getD (-1))
+      IO.println pips
+      IO.println (pips.map Dice.ways)
+      IO.println (siteOrder land)
+      IO.println (market.map fun (a,b,k) => [Int.ofNat a,Int.ofNat b,k])
+    -- Exchanging any two numbers is legal exactly when no tiles then clash.
+    IO.println (Island.pairs.map fun (a,b) =>
+      if (resolve false kinds (Island.swapAt labels a b) ports).isSome then 1 else 0)
+
+end Dealt
+
 def main (args : List String) : IO Unit := do
+  if args == ["dealt"] then
+    return ← Dealt.showDealt
   if args == ["robber"] then
     return ← Robber.examples
   if args == ["progress"] then

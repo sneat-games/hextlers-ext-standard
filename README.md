@@ -10,6 +10,8 @@ The [script](pack/standard.star) exports the manifest action and its companion p
 
 New games default to Random. The host commits the settings and supplies an ordinal. For example, `["standard","off",4,"place",10,["corner",1,-1],"robber"]` puts the desert or iron mountain on tile 2. Random uses one of all 19 tiles. Corner uses one of the six tips. Center fixes the special tile in the middle. Replaced with adds a productive field in the middle on five, with stone as the suggested resource. Replacement excludes Iron World.
 
+To play an island dealt elsewhere, pass `["dealt", tiles, ports]` with all nineteen tiles and nine ports. The [dealt island contract](spec/features/local-match/README.md#req-dealt) says which boards are accepted.
+
 The [island contract](spec/features/local-match/README.md#req-island) lists the accepted values and how to reproduce a layout. Run `lean --run pack/Standard.lean islands` to see terrain, tokens, odds and opening site order for every choice.
 
 ## Opening placement
