@@ -30,6 +30,14 @@ def winner(turn, scores, goal):
     leaders = [p for p in living if scores[p] == high]
     return leaders[0] if len(leaders) == 1 else seats+1
 
+# specscore:implements feature/local-match#req:victory
+def race_winner(scores, goal):
+    # Evaluate immediate victory only. A shared lead leaves play open.
+    if not any(scores):
+        fail("no surviving seat")
+    result = winner(0,scores,goal)
+    return 0 if result == len(scores) else result
+
 def next_seat(scores, p):
     seats = len(scores)-1
     for i in range(seats):
@@ -881,7 +889,7 @@ def refresh_scores(s,city):
 def finish_move(s,city,ended,goal):
     if type(s["goal"]) != "int" or s["goal"] != goal:
         fail("changed victory goal")
-    s["won"] = turn_outcome(s["turn"],s["score"],ended,s["goal"])
+    s["won"] = race_winner(s["score"],goal) if s.get("untilWon") else turn_outcome(s["turn"],s["score"],ended,goal)
     s["menu"] = []
     if ended or s["won"]:
         s["die"] = 0
@@ -960,9 +968,14 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
         if len(arg) >= 5:
-            if type(arg[4]) != "int" or arg[4] < 4 or arg[4] > 30:
+            target = arg[4]
+            if type(target) == "dict" and target.keys() == ["untilWon"]:
+                target = target["untilWon"]
+                s["untilWon"] = True
+            if type(target) != "int" or target < 4 or target > 30:
                 fail("bad victory goal")
-            s["goal"] = arg[4]
+            s["goal"] = target
+        race = s.get("untilWon")
         goal = s["goal"]
         progress = len(arg) == 7
         if progress and s["mode"] != "expansion":
@@ -991,10 +1004,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             s["roller"],s["discard"],s["queue"] = 0,0,[]
             set_limits(s,city)
             s["menu"] = placement_menu(s)
-        if type(s["goal"]) != "int" or s["goal"] != goal:
+        if type(s["goal"]) != "int" or s["goal"] != goal or s.get("untilWon") != race:
             fail("changed victory goal")
         return s
     goal = s["goal"]
+    race = s.get("untilWon")
     city = city_provider(s,city)
     progress = "progressActor" in s
     if progress and (city == None or type(city.get("progress")) != "function"):
@@ -1073,7 +1087,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         check_progress(s)
     if s["die"] and not (progress and s["progressPhase"]):
         s["menu"] = menu(s,ask,campaign,extras,city)
-    if type(s["goal"]) != "int" or s["goal"] != goal:
+    if type(s["goal"]) != "int" or s["goal"] != goal or s.get("untilWon") != race:
         fail("changed victory goal")
     return s
 

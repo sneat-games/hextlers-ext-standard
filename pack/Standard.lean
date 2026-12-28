@@ -85,6 +85,29 @@ theorem bounded (turn goal : Nat) (scores : List Nat) (h : turn ≥ 24 * scores.
   · omega
   · split <;> omega
 
+-- specscore:formalizes feature/local-match#req:victory
+-- Placed races have a nonempty board at every adjudication.
+def raceWinner (scores : List Nat) (goal : Nat) : Nat :=
+  let w := winner 0 scores goal
+  if w = scores.length + 1 then 0 else w
+
+theorem raceNoDraw (scores : List Nat) (goal : Nat) :
+    raceWinner scores goal ≠ scores.length + 1 := by
+  unfold raceWinner
+  dsimp
+  split <;> omega
+
+theorem raceNeedsVictory (scores : List Nat) (goal : Nat)
+    (live : (scores.filter (· > 0)).length > 1)
+    (below : scores.foldl max 0 < goal) (n : 2 ≤ scores.length) :
+    raceWinner scores goal = 0 := by
+  have continuing : winner 0 scores goal = 0 := by
+    apply Classical.byContradiction
+    intro h
+    have := terminalReason 0 goal scores h
+    omega
+  simp [raceWinner, continuing]
+
 def successor (scores : List Nat) (seat : Nat) : Nat :=
   let order := scores.drop seat ++ scores.take seat
   (seat + order.findIdx (· > 0)) % scores.length + 1
@@ -923,6 +946,13 @@ def main (args : List String) : IO Unit := do
     return ← Island.showIslands
   if args == ["discard"] then
     return ← Discard.examples
+  if args == ["race"] then
+    for goal in [4:31] do
+      for n in [2,3,4] do
+        for high in [goal-1,goal,goal+1] do
+          for other in [0,1,high] do
+            IO.println (raceWinner (high :: List.replicate (n-1) other) goal)
+    return
   if args == ["goals"] then
     return ← showGoals
   if args == ["supplies"] then

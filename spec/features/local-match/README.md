@@ -38,9 +38,9 @@ Accept an integer N of two through four seats. A start without a seat count reta
 
 #### REQ: victory
 
-Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island within the road and turn limits.
+Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start, either directly or in the single field `{"untilWon": goal}`. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island because roads and building sites are finite.
 
-Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. A score at least equal to the target or being the last survivor ends the game immediately after an action. Otherwise stop at the end of turn 24 × N. At any ending the sole highest living score wins. A tie for highest among living players is a draw, recorded as N + 1. Zero means play continues.
+Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. New standalone games pass `{"untilWon": goal}` in place of the integer. Freeze this policy with the goal. After each action a sole leader at or above the target or the last surviving seat wins. Tied leaders continue playing. There is no turn limit. An unfinished game can be abandoned without declaring a winner. Legacy integer or omitted goals retain the turn 24 × N cutoff, highest living score and N + 1 draw marker for tied leaders at an ending. Zero means play continues.
 
 #### REQ: island
 
@@ -131,7 +131,7 @@ Only a bank exchange or confirmed deal transfers cards, invokes the selected res
 
 In player matches placement is untimed. A fresh roll starts a 60-second turn after any mandatory discards. Each successful regular post-roll action that continues play adds ten seconds to the current deadline. Award nothing for a preview, invalid input, placement, pre-roll action, roll or End turn. The host measures elapsed time and binds commands to the current phase. The pack exposes the clock policy in seconds and processes timeouts as choice zero. Both regular and pre-roll menus must begin with a free `["wait"]`. Fail closed if a provider blocks or charges for this choice.
 
-Each regular post-roll action resolves once and immediately checks the chosen victory goal and last survivor. Otherwise keep the seat and dice, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
+Each regular post-roll action resolves once and immediately checks the chosen victory goal and last survivor. Otherwise keep the seat and dice, refresh the menu and produce nothing more. Only End turn or its timeout clears the roll and advances to the next surviving seat. Only legacy games compare final scores on End turn at the limit. The ordinary CLI decision slot covers one submitted action, independent of how many actions a player takes.
 
 #### REQ: timber
 
@@ -252,9 +252,9 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 ### AC: victory
 
-**Given** each mode, **when** a player game starts with the fifth argument omitted, **then** the target is 10 in Standard and 13 in Cities & Knights. Check every integer from 0 through 31 and reject nonintegers and malformed profiles. Verify that every accepted goal starts normal placement and remains fixed through play. Reject attempted edits at setup and on a roll.
+**Given** each mode, **when** a player game starts with the fifth argument omitted, **then** the target is 10 in Standard and 13 in Cities & Knights. Check every integer from 0 through 31 and reject noninteger targets (both bare and inside the tag), malformed tags and malformed profiles. Verify that every accepted goal starts normal placement and remains fixed through play. Reject attempted edits at setup and on a roll.
 
-**Given** each accepted target and two to four players, **when** the leading score is one below, equal to or one above the target, **then** Lean and Starlark agree on play continuing, winner or draw. Include single survivors, tied leaders, ordinary actions and the final End turn. Verify a city upgrade at both defaults and custom targets via the menu.
+**Given** each accepted target and two to four players, **when** the leading score is one below, equal to or one above the target, **then** Lean and Starlark agree on play continuing, winner or draw. Include single survivors, tied leaders, ordinary actions and the final End turn. Verify a city upgrade at both defaults and custom targets via the menu. For tagged goals check ties continue, a single survivor wins and play continues well beyond turn 24 × N.
 
 ### AC: supplies
 
