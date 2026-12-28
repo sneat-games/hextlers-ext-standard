@@ -110,16 +110,18 @@ Owning a settlement, city or metropolis on either endpoint controls the port. Ro
 
 After rolling, the active player sends one private offer to one or more living opponents or trades with the bank. Use `play` with operation `market` and a list argument. The host authenticates the active seat except for a reply or pass, where it authenticates the named recipient. The host supplies only trusted state from the last successful command, processes one command at a time and discards any failed transition. Fixed fixtures, setup, pre-roll, pending discards and completed games exclude the market.
 
-`market.rev` starts at zero and advances once per accepted roll, step or market command. Reject stale revisions and malformed commands. `give` and `take` always describe **the active seat’s** side, including counteroffers. Each is a nine-slot list of integers from 0 to 99 in wood, stone, brick, iron, grain, wool, paper, coin and cloth order. Both lists must contain cards. No kind may appear on both sides. `market.kinds` holds enabled indices in display order. Start with `[0,2,1,4,5]`, append `[3]` for Iron World and `[6,7,8]` for Cities & Knights. Farm does not change tradeable cards. Action cards are excluded.
+`market.rev` starts at zero and advances once per accepted roll, step or market command. Reject stale revisions and malformed commands. `give` and `take` always describe **the active seat’s** side, including counteroffers. Each is a nine-slot list of integers from 0 to 99 in wood, stone, brick, iron, grain, wool, paper, coin and cloth order. Both lists must contain cards except on the flexible sides of an invitation. No kind may appear on both sides. `market.kinds` holds enabled indices in display order. Start with `[0,2,1,4,5]`, append `[3]` for Iron World and `[6,7,8]` for Cities & Knights. Farm does not change tradeable cards. Action cards are excluded.
 
 | Argument | Effect |
 |---|---|
-| `["bank", rev, give, take]` | Pay exactly one quoted lot of one kind for exactly one different card. Bank supply is unlimited as in production. |
+| `["bank", rev, give, take]` | Pay one kind at the quoted rate multiplied by the number requested of one different kind. Bank supply is unlimited as in production. |
 | `["offer", rev, give, take, peers]` | Publish any valid pair to distinct eligible seats. Check only the sender’s funds. Count one of three sends per turn even if later cancelled. |
 | `["reply", rev, peer, give, take]` | Approve the proposed terms or suggest a different pair. Record one reply, checking only what this peer would pay. |
 | `["pass", rev, peer]` | Decline or withdraw this peer’s reply. No further response from this peer for that offer. |
 | `["accept", rev, peer]` | Settle only this peer’s recorded terms after rechecking both hands. Close the whole offer and mark the partner used. |
 | `["cancel", rev]` | Close the entire offer without spending cards or restoring a send. |
+
+Append an optional sixth argument `[anyGive,anyTake]` to a player offer only. Store a copy as `offer.flex`. Use whole counts from 0 to 99 with at least one positive. For a positive count supply nine zeros on that side. Zero requires a concrete basket. The proposer must hold enough enabled cards outside a fixed request, and leave an enabled kind outside any fixed payment. An unspecified quantity may combine kinds. It invites concrete counters and never authorizes payment. Every reply, acceptance and bank transaction retains the ordinary exact-card checks.
 
 `market.offer` is `null` until publication. While open it contains `give`, `take`, `peers` and `replies`. Copy the published terms and each reply. A missing reply key means pending. A string seat key maps to the response pair or `null` for a pass. No second offer or bank exchange while an offer is open. An ordinary move, End turn or timeout invalidates the offer. Clear both `market.sent` and `market.used` on turn rotation. Exclude self, eliminated seats and already settled partners.
 
@@ -262,7 +264,7 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 ### AC: market
 
-**Given** two or more players after rolling, **when** comparing Lean and Starlark for exact and incorrect bank prices, multiple recipients, counters, withdrawals, cancellation, stale commands and repeated partners, **then** agree on acceptance, revision, hands, quotas and pending terms. Verify the three-offer ceiling, reset on rotation, unchanged hands on rejection and expiration after other moves. Reject inactive phases, out-of-range quantities, disabled kinds, malformed inputs, hidden provider vetoes and injected menu trades. Check all proofs with warnings as errors.
+**Given** two or more players after rolling, **when** comparing Lean and Starlark for exact and incorrect bank prices, multiple recipients, counters, withdrawals, cancellation, stale commands and repeated partners, **then** agree on acceptance, revision, hands, quotas and pending terms. Check two and three lots at every port rate. Exercise flexible requests and payments, both at once, unavailable quantities, empty replies, mandatory assent and exact transfer. Verify the three-offer ceiling, reset on rotation, unchanged hands on rejection and expiration after other moves. Reject inactive phases, out-of-range quantities, disabled kinds, malformed inputs, hidden provider vetoes and injected menu trades. Check all proofs with warnings as errors.
 
 ### AC: timing
 

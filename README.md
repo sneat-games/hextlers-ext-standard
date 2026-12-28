@@ -54,17 +54,17 @@ Each matching tile pays **every adjacent building**. A settlement gives one reso
 
 [Farm](https://github.com/sneat-games/hextlers-ext-farm) and [Iron World](https://github.com/sneat-games/hextlers-ext-iron-world) supply their own prices, eligibility checks and effects. Fixed fixtures retain their previous overlays, harvest and one credit per owner when using a terrain overlay.
 
-Standard pack revision 14 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Player games store six resource slots in wood, stone, brick, iron, grain and wool order. The iron slot stays zero when disabled.
+Standard pack revision 15 provides `match.local@2`. Supply `play` with the same optional `extras` on every call, Farm first and Iron World second, omitting disabled entries. Each entry contains an `id` and the selected program’s `setup`, `produce`, `offers`, `permit` and `apply` callbacks. Standard checks the balances and charges ordinary resource prices once. Player games store six resource slots in wood, stone, brick, iron, grain and wool order. The iron slot stays zero when disabled.
 
 ## Trade
 
-Every base resource has a specialist port. Iron World adds one for iron. After rolling, exchange four identical cards for one different card at the bank. A settlement, city or metropolis on a port gives you its rate. A generic port takes three. A matching specialist takes two of its marked resource. A knight alone cannot hold a port. Control changes immediately when a home falls.
+Every base resource has a specialist port. Iron World adds one for iron. After rolling, exchange four identical cards for one different card at the bank. You can buy multiple cards of one kind at once, such as three grain for twelve wood. A settlement, city or metropolis on a port gives you its rate. A generic port takes three. A matching specialist takes two of its marked resource. A knight alone cannot hold a port. Control changes immediately when a home falls.
 
-You can offer any mix of enabled resources and commodities to one or more opponents. Each player can pass, agree or suggest different terms. Confirm one reply to complete a deal. You may send up to three offers and complete one deal per opponent each turn. The bank stays available after an offer closes. Only a completed exchange earns the time bonus.
+You can offer any mix of enabled resources and commodities to one or more opponents. You may also invite offers for any number of unspecified cards on either side. Each player can pass or reply with exact terms. Confirm one reply to complete a deal. You may send up to three offers and complete one deal per opponent each turn. The bank stays available after an offer closes. Only a completed exchange earns the time bonus.
 
 Send a revision-bound `market` command to `play` for [trades and replies](spec/features/local-match/README.md#req-market). Use nine slots in each basket, the six resources followed by paper, coin and cloth. The host supplies the acting seat, checks identity, keeps offers private to participants and enforces the timer. The pack checks quantities, parties and consent on the trusted local state. Fixed test fixtures have no market. The generic `trade` declaration covers an action slot only. Its ordinary cost is zero because the market determines the actual payment.
 
-The [Lean comparison suite](MarketCases.lean) checks ten theorem dependencies and 1,152 rows against Starlark, including the port table, endpoint control, multi-card settlement and withdrawal. Run `go test -run TestMarket -count=1` for focused checks.
+The [Lean comparison suite](MarketCases.lean) checks eleven theorem dependencies and 1,173 rows against Starlark, including the port table, endpoint control, multi-card settlement and withdrawal. Run `go test -run TestMarket -count=1` for focused checks.
 
 ## City improvements
 
