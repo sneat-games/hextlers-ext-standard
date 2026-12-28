@@ -14,7 +14,7 @@ The [island contract](spec/features/local-match/README.md#req-island) lists the 
 
 ## Opening placement
 
-Start a player game with `[mode, combat, seatCount, "place", goal, island]`. The goal accepts whole numbers from 4 to 30. Omitting the island keeps the centre layout. Omitting both trailing arguments also uses the mode’s default goal. For example, `["expansion","off",3,"place",12]` starts a three-player Cities & Knights game to 12 points. Save the resolved `goal` with that game and use the same profile and provider revision for replay. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. Both opening roads count toward your 15 pieces. You have 13 spare roads after placement. Lost roads stay out of supply.
+Start a player game with `[mode, combat, seatCount, "place", goal, island]`. For a game without a turn limit use `{"untilWon": 13}` as the goal, with any whole target from 4 to 30. A tie continues play until there is one winner or play is abandoned. Omitting the island keeps the centre layout. Omitting both trailing arguments also uses the mode’s default goal. For example, `["expansion","off",3,"place",12]` starts a three-player Cities & Knights game to 12 points. Save the resolved `goal` with that game and use the same profile and provider revision for replay. Place a settlement and a connecting road in seat order. In reverse order place another home and its road. In Standard this second home is a settlement. In Cities & Knights it is a city, free even in Iron World. Both opening roads count toward your 15 pieces. You have 13 spare roads after placement. Lost roads stay out of supply.
 
 Start with one each of wood, brick, stone, grain and wool. Iron World adds one iron. Farm uses the same brick supply. **The first home pays nothing.** Completing the road beside your second home immediately grants one additional resource from each producing tile touching that home, even for a city. The desert grants nothing. No opening action costs resources. Once everyone has placed both homes and roads, seat one rolls.
 
@@ -42,7 +42,7 @@ Starting with the roller and going clockwise, each player above their limit choo
 
 ## Results
 
-When a seat loses its last home, clear its remaining units, farms and roads and skip its turns. Roads cleared this way count as lost. Win by reaching the chosen target or being the last player with a home. At the end of turn 24 × the starting seat count, the highest score wins. A tie for first is a draw. With a high target, the road supply, available sites or turn limit may decide the game before anyone reaches it.
+When a seat loses its last home, clear its remaining units, farms and roads and skip its turns. Roads cleared this way count as lost. Win by reaching the chosen target or being the last player with a home. Legacy integer and omitted goals retain their cutoff after 24 turns per starting seat. In that format the highest score wins at the cutoff and a tied finish is a draw.
 
 ## Dice and production
 
