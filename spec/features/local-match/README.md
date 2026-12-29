@@ -114,6 +114,24 @@ The active player needs one stone. Before placing a settlement, they can see whi
 
 Owning a settlement, city or metropolis on either endpoint controls the port. Roads and bare knights grant nothing. Recompute the active seat’s `market.rates` after placement, upgrades, rotation and conquest. Charge the lowest single rate for the **paid** card. A matching specialist charges two. Generic charges three for any enabled kind including commodities. Otherwise charge four. Disabled kinds have rate zero and cannot be traded.
 
+#### REQ: house-rules
+
+A player adds a rule such as *when a seven is rolled, ports close for the rest of that turn*. Standard asks such a rule a question at a named moment and uses the answer. The rule needs no change in Standard.
+
+The host passes the selected house rules to `play` as a list of dictionaries, each with a unique `id` and one function for every moment it answers. Accept them only in games with placement. Store their IDs in `rules` at the start and reject any other list later in the match. A game without house rules has none of the state keys described here and in [rule events](#req-rule-events).
+
+| Moment | Facts given | Answer |
+|---|---|---|
+| `ports` | `roll`, the current total of the two dice, or zero before the roll | `None` when ports are open. Otherwise the reason as one line of 1 to 60 characters, without control characters or invisible marks. |
+
+Give each rule a fresh dictionary with these facts only. It receives neither the match nor any hand. Reject any other answer. Ask again whenever `market.rates` is recomputed and store `[id, reason]` for every rule that closes ports in `market.closed`, in the order of the list. While any rule closes them, calculate rates as if nobody controlled a port. The four-for-one bank trade stays available. A rate from another source, such as a merchant, still applies. The order of the rules never changes a rate.
+
+#### REQ: rule-events
+
+After a game players want to know what an added rule did. A rule answers questions and records nothing. Standard asks it many times in one turn, so an event from the rule itself would be counted many times.
+
+Record an event the first time a rule closes ports in a turn after the roll, also when that roll wins the game at once. `ruleEvents` holds the events of the latest command only. Each has the `rule` ID, the `moment` `ports`, the `turn` and the `seat` whose turn it is, also while another seat discards or answers a card. `ruleStats` counts for each rule, moment and seat the `turns` with closed ports and in how many of them that seat `held` a port when they closed. Both contain only facts that every player can see. Do not estimate trades that a player might have made. The same commands always give the same events and counts, so a replay needs no other record.
+
 #### REQ: market
 
 After rolling, the active player sends one private offer to one or more living opponents or trades with the bank. Use `play` with operation `market` and a list argument. The host authenticates the active seat except for a reply or pass, where it authenticates the named recipient. The host supplies only trusted state from the last successful command, processes one command at a time and discards any failed transition. Fixed fixtures, setup, pre-roll, pending discards and completed games exclude the market.
@@ -287,6 +305,22 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: ports
 
 **Given** every terrain and city combination, **when** testing both endpoints of each port with either owner and levels zero through three, **then** Lean and Starlark agree on enabled cards and rates. Check every port is on one tile only and has unique endpoints. Verify that a matching port wins over a generic one and that a conquered port benefits neither its old owner nor a bare capturing knight.
+
+### AC: house-rules
+
+**Given** a rule that closes ports on a seven, **when** the owner of a wood port rolls a seven, **then** the quoted wood rate is four, a two-for-one trade is refused, a four-for-one trade is accepted and the reason is stored. **When** the turn ends, **then** no reason remains and the next roll other than seven quotes two again.
+
+**Given** two rules of which one or both close ports, **when** listed in either order, **then** the rates are equal and every closing rule is named. For every port, owner, building level and set of enabled cards, Lean and Starlark agree that closed ports leave a rate of four.
+
+**Given** a rule that edits its facts, a duplicate ID, a malformed answer, a list that changes during a match or a game without placement, **when** the match runs, **then** the edit has no effect and each of the others is rejected. A match without house rules keeps byte-identical states.
+
+### AC: rule-events
+
+**Given** a rule that closes ports on a seven, **when** a seat with a port rolls a seven, trades, answers and ends the turn, **then** exactly one event names that rule, turn and seat, and one turn is counted with a held port. **When** a seven makes another seat discard first, **then** the event still names the seat that rolled. **When** a seat without a port rolls it, **then** only the turn is counted.
+
+**Given** a roll of seven that ends the game before anyone moves, **when** the command returns, **then** its event and count are there although no dice remain.
+
+**Given** two closing rules, a rule that closes ports in every turn and a turn without a closing rule, **when** playing on, **then** each closing rule is counted once in each of its turns and the last turn adds nothing.
 
 ### AC: market
 

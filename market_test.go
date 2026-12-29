@@ -26,8 +26,8 @@ func marketCases(t *testing.T) []string {
 	}
 	lean("-o", filepath.Join(dir, "Standard.olean"), "pack/Standard.lean")
 	rows := lean("MarketCases.lean")
-	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling inviteCeiling expiry")
-	if len(rows) != len(names)+1173 {
+	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling inviteCeiling expiry closedRates")
+	if len(rows) != len(names)+2197 {
 		t.Fatalf("got %d lines", len(rows))
 	}
 	for i, n := range names {
@@ -68,6 +68,11 @@ def rates_at(s,home):
     s["sites"][v] = [p,n,[]]
     rates = port_rates(s,s["market"])
     s["sites"][v] = [0,0,[]]
+    return rates
+def closed_at(s,home):
+    s["market"]["closed"] = [["storm","Closed"]]
+    rates = rates_at(s,home)
+    s["market"].pop("closed")
     return rates
 def market_start(homes):
     # Synthetic post-roll hands include commodities, shortages and a
@@ -135,6 +140,8 @@ func TestMarketModel(t *testing.T) {
 			same(market("ports"), row.Index(5))
 		case starlark.String("rate"):
 			same(invoke(f["rates_at"], s, row.Index(1)), row.Index(2))
+		case starlark.String("closed"):
+			same(invoke(f["closed_at"], s, row.Index(1)), row.Index(2))
 		case starlark.String("start"):
 			s = invoke(f["market_start"], row.Index(1))
 			same(market("rates"), row.Index(2))

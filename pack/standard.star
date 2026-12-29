@@ -544,19 +544,75 @@ def affordable(bank, price):
     return len(bank) == len(price) and all([n <= bank[i] for i,n in enumerate(price)])
 
 # specscore:implements feature/local-match#req:ports
-def new_market(s,city=None,dealt=None):
+def new_market(s,city=None,dealt=None,rules=[]):
     iron = s["iron"]
     kinds = [0,2,1,4,5] + ([3] if iron else []) + ([6,7,8] if "goods" in s else [])
     # Clockwise, with disjoint endpoints. A disabled specialty becomes generic.
     ports = dealt or [[6,10,0],[15,20,4],[32,37,-1],[46,50,5],[49,53,2],
              [43,47,1],[16,21,-1],[0,4,3 if iron else -1]]
     market = {"rev":0,"ports":ports,"kinds":kinds,"used":[],"sent":0,"offer":None}
+    if rules:
+        market["closed"] = closed_ports(s,rules)
     market["rates"] = port_rates(s,market,city)
     return market
 
+# specscore:implements feature/local-match#req:house-rules
+# A house rule gets a fresh copy of these facts and answers. It never receives
+# the match, so it cannot change it or look at a hand.
+def plain_line(text):
+    # Refuse control characters and the invisible marks that reorder text.
+    points = [ord(c) for c in text.codepoints()]
+    return (points != [] and len(points) <= 60 and " ".join(text.split()) == text and
+            not any([n < 32 or (n >= 127 and n < 160) or (n >= 0x200B and n < 0x2070) or n in (0xAD,0x061C,0x180E,0xFEFF) or
+                     (n >= 0xFFF9 and n <= 0xFFFB) or (n >= 0xE0000 and n < 0xE0080) for n in points]))
+
+def closed_ports(s,rules):
+    closed = []
+    for rule in rules:
+        if "ports" in rule:
+            why = rule["ports"]({"roll":s["die"]})
+            if why != None:
+                if type(why) != "string" or not plain_line(why):
+                    fail("invalid ports answer from "+rule["id"])
+                closed.append([rule["id"],why])
+    return closed
+
+# specscore:implements feature/local-match#req:rule-events
+# The game asks a rule many times in one turn. Only Standard records what came
+# of it: once for each rule and turn, for the seat whose turn it is.
+def start_notes(s,rules):
+    seats = len(s["score"])
+    s["ruleNoted"],s["ruleEvents"] = [0,[]],[]
+    s["ruleStats"] = {rule["id"]: {"ports":{"turns":[0]*seats,"held":[0]*seats}} for rule in rules if "ports" in rule}
+
+def note_rules(s):
+    if s["ruleNoted"][0] != s["turn"]:
+        s["ruleNoted"] = [s["turn"],[]]
+    noted = s["ruleNoted"][1]
+    if not s["die"]:
+        return
+    # A pending discard or card choice can hand the move to another seat.
+    seat = s.get("progressActor",0) or s["roller"] or s["p"]
+    held = any([s["sites"][v][0] == seat and s["sites"][v][1] in (1,2,3)
+                for a,b,_ in s["market"]["ports"] for v in (a,b)])
+    for id,_ in s["market"]["closed"]:
+        if id not in noted:
+            noted.append(id)
+            s["ruleEvents"].append({"rule":id,"moment":"ports","turn":s["turn"],"seat":seat})
+            stats = s["ruleStats"][id]["ports"]
+            stats["turns"][seat] += 1
+            stats["held"][seat] += int(held)
+
+def rule_ids(rules):
+    ids = [rule["id"] for rule in rules]
+    if any([type(i) != "string" or not i for i in ids]) or len({i:True for i in ids}) != len(ids):
+        fail("bad house rules")
+    return ids
+
 def port_rates(s,market,city=None):
     controlled = {}
-    for a,b,kind in market["ports"]:
+    # One closing rule is enough. Other sources of a rate still apply below.
+    for a,b,kind in ([] if market.get("closed") else market["ports"]):
         for i in [a,b]:
             owner,level,_ = s["sites"][i]
             if owner == s["p"] and level in (1,2,3):
@@ -1073,8 +1129,9 @@ def advance_progress(s,extras,city,goal):
 
 # specscore:implements feature/local-match#req:victory
 # Backend contract: pass only a private mutable copy, commit only on success.
-def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
+def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
     ids = [ext["id"] for ext in extras]
+    house = rule_ids(rules)
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
     if op == "start" and s == None:
@@ -1082,6 +1139,12 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
+        # Games without house rules keep exactly the state they always had.
+        if house:
+            if not placing:
+                fail("house rules need a placed game")
+            s["rules"] = house
+            start_notes(s,rules)
         if len(arg) >= 5:
             target = arg[4]
             if type(target) == "dict" and target.keys() == ["untilWon"]:
@@ -1123,7 +1186,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             city["progress"](s,"init",progress_orders(arg[6]))
             check_progress(s)
         if placing:
-            s["market"] = new_market(s,city,ports)
+            s["market"] = new_market(s,city,ports,rules)
             s["roller"],s["discard"],s["queue"] = 0,0,[]
             set_limits(s,city)
             s["menu"] = placement_menu(s)
@@ -1138,10 +1201,14 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
         fail("missing progress provider")
     if s.get("farm",False) != ("farm" in ids) or s.get("iron",False) != ("iron-world" in ids):
         fail("changed extras")
+    if s.get("rules",[]) != house:
+        fail("changed house rules")
     if s["won"] or (op not in ("market","roll") and type(arg) != "int" and
         not (s.get("progressPhase") and op == "step")):
         fail("invalid command")
     before_turn = s["turn"]
+    if rules:
+        s["ruleEvents"] = []
     if s.get("progressPhase"):
         if op != "step":
             fail("progress response required")
@@ -1177,6 +1244,10 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             decide_before(s,arg)
     elif op == "roll" and not s["die"]:
         white = roll(s,arg,city)
+        if rules:
+            # Ask now. A roll can win the game at once and clear the dice.
+            s["market"]["closed"] = closed_ports(s,rules)
+            note_rules(s)
         if progress:
             advance_progress(s,extras,city,goal)
         else:
@@ -1204,7 +1275,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None):
             market["offer"] = None
             if before_turn != s["turn"]:
                 market["used"], market["sent"] = [],0
+            if rules:
+                market["closed"] = closed_ports(s,rules)
             market["rates"] = port_rates(s,market,city)
+        if rules:
+            note_rules(s)
     if extras or city != None or "market" in s:
         check_resources(s)
     if city != None:

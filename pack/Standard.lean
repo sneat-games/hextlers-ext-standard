@@ -463,6 +463,15 @@ def rates (active : Nat) (enabled : List Nat) (homes : List Home) (coast : List 
   (List.range 9).map fun i =>
     if enabled.contains i then price (hasPort i) (hasPort (-1)) else 0
 
+-- specscore:formalizes feature/local-match#req:house-rules
+-- A house rule can close every port. It cannot change a single price.
+def openCoast (closed : Bool) (coast : List Port) : List Port :=
+  if closed then [] else coast
+
+theorem closedRates (active : Nat) (enabled : List Nat) (homes : List Home) (coast : List Port) :
+    rates active enabled homes (openCoast true coast) =
+      (List.range 9).map fun i => if enabled.contains i then 4 else 0 := rfl
+
 theorem priority (generic : Bool) : price true generic = 2 := rfl
 theorem fewerCards (matching generic : Bool) : 1 < price matching generic := by
   cases matching <;> cases generic <;> decide
