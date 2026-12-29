@@ -122,7 +122,7 @@ The host passes the selected house rules to `play` as a list of dictionaries, ea
 
 | Moment | Facts given | Answer |
 |---|---|---|
-| `ports` | `roll`, the current total of the two dice, or zero before the roll | `None` when ports are open. Otherwise the reason as one line of 1 to 60 characters. |
+| `ports` | `roll`, the current total of the two dice, or zero before the roll | `None` when ports are open. Otherwise the reason as one line of 1 to 60 printable characters. |
 
 Give each rule a fresh dictionary with these facts only. It receives neither the match nor any hand. Reject any other answer. Ask again whenever `market.rates` is recomputed and store `[id, reason]` for every rule that closes ports in `market.closed`, in the order of the list. While any rule closes them, calculate rates as if nobody controlled a port. The four-for-one bank trade stays available. A rate from another source, such as a merchant, still applies. The order of the rules never changes a rate.
 
@@ -130,7 +130,7 @@ Give each rule a fresh dictionary with these facts only. It receives neither the
 
 After a game players want to know what an added rule did. A rule answers questions and records nothing. Standard asks it many times in one turn, so an event from the rule itself would be counted many times.
 
-Record an event the first time a rule closes ports in a turn after the roll. `ruleEvents` holds the events of the latest command only. Each has the `rule` ID, the `moment` `ports`, the `turn` and the `seat` whose turn it is, also while another seat discards or answers a card. `ruleStats` counts for each rule, moment and seat the `turns` with closed ports and in how many of them that seat `held` a port when they closed. Both contain only facts that every player can see. Do not estimate trades that a player might have made. The same commands always give the same events and counts, so a replay needs no other record.
+Record an event the first time a rule closes ports in a turn after the roll, also when that roll wins the game at once. `ruleEvents` holds the events of the latest command only. Each has the `rule` ID, the `moment` `ports`, the `turn` and the `seat` whose turn it is, also while another seat discards or answers a card. `ruleStats` counts for each rule, moment and seat the `turns` with closed ports and in how many of them that seat `held` a port when they closed. Both contain only facts that every player can see. Do not estimate trades that a player might have made. The same commands always give the same events and counts, so a replay needs no other record.
 
 #### REQ: market
 
@@ -317,6 +317,8 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: rule-events
 
 **Given** a rule that closes ports on a seven, **when** a seat with a port rolls a seven, trades, answers and ends the turn, **then** exactly one event names that rule, turn and seat, and one turn is counted with a held port. **When** a seven makes another seat discard first, **then** the event still names the seat that rolled. **When** a seat without a port rolls it, **then** only the turn is counted.
+
+**Given** a roll of seven that ends the game before anyone moves, **when** the command returns, **then** its event and count are there although no dice remain.
 
 **Given** two closing rules, a rule that closes ports in every turn and a turn without a closing rule, **when** playing on, **then** each closing rule is counted once in each of its turns and the last turn adds nothing.
 

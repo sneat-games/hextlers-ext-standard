@@ -559,13 +559,19 @@ def new_market(s,city=None,dealt=None,rules=[]):
 # specscore:implements feature/local-match#req:house-rules
 # A house rule gets a fresh copy of these facts and answers. It never receives
 # the match, so it cannot change it or look at a hand.
+def plain_line(text):
+    # Refuse control characters and the invisible marks that reorder text.
+    points = [ord(c) for c in text.codepoints()]
+    return (points != [] and len(points) <= 60 and " ".join(text.split()) == text and
+            not any([n < 32 or (n >= 127 and n < 160) or (n >= 0x200B and n < 0x2070) or n in (0x061C,0xFEFF) for n in points]))
+
 def closed_ports(s,rules):
     closed = []
     for rule in rules:
         if "ports" in rule:
             why = rule["ports"]({"roll":s["die"]})
             if why != None:
-                if type(why) != "string" or not why or len(why) > 60 or " ".join(why.split()) != why:
+                if type(why) != "string" or not plain_line(why):
                     fail("invalid ports answer from "+rule["id"])
                 closed.append([rule["id"],why])
     return closed
@@ -581,7 +587,7 @@ def start_notes(s,rules):
 def note_rules(s):
     if s["ruleNoted"][0] != s["turn"]:
         s["ruleNoted"] = [s["turn"],[]]
-    noted, s["ruleEvents"] = s["ruleNoted"][1], []
+    noted = s["ruleNoted"][1]
     if not s["die"]:
         return
     # A pending discard or card choice can hand the move to another seat.
@@ -1200,6 +1206,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         not (s.get("progressPhase") and op == "step")):
         fail("invalid command")
     before_turn = s["turn"]
+    if rules:
+        s["ruleEvents"] = []
     if s.get("progressPhase"):
         if op != "step":
             fail("progress response required")
@@ -1235,6 +1243,10 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             decide_before(s,arg)
     elif op == "roll" and not s["die"]:
         white = roll(s,arg,city)
+        if rules:
+            # Ask now. A roll can win the game at once and clear the dice.
+            s["market"]["closed"] = closed_ports(s,rules)
+            note_rules(s)
         if progress:
             advance_progress(s,extras,city,goal)
         else:

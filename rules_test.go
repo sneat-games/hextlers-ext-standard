@@ -105,6 +105,20 @@ def discard_first():
         act(s,"step",0,STORM)
         expect(notes(s),[])
     expect([s["p"],tally(s)],[1,[[0,1,0],[0,1,0]]])
+def after_elimination():
+    # Turn order skips a seat that is out. The event names whoever rolled.
+    s = play(None,"start",["standard","off",3,"place"],yes,None,None,[],None,STORM)
+    for _ in range(12):
+        act(s,"step",0,STORM)
+    act(s,"roll",[1,1],STORM)
+    for v,(owner,_,_) in enumerate(s["sites"]):
+        if owner == 2:
+            s["sites"][v] = [0,0,[]]
+    act(s,"step",0,STORM)
+    expect([s["p"],s["score"][2]],[3,0])
+    s["bank"] = [[]]+[[0]*6 for _ in range(3)]
+    act(s,"roll",[3,4],STORM)
+    expect([notes(s)[0][3],tally(s)[0]],[3,[0,0,0,1]])
 def always(facts):
     return "Shut"
 def every_turn():
@@ -142,10 +156,10 @@ func TestHouseRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ script, want string }{
-		{`storm_turn()`, ""}, {`calm_discount()`, ""}, {`order()`, ""}, {`silent()`, ""}, {`one_event()`, ""}, {`discard_first()`, ""}, {`every_turn()`, ""}, {`plain()`, ""},
+		{`storm_turn()`, ""}, {`calm_discount()`, ""}, {`order()`, ""}, {`silent()`, ""}, {`one_event()`, ""}, {`after_elimination()`, ""}, {`discard_first()`, ""}, {`every_turn()`, ""}, {`plain()`, ""},
 		{`storm_discount()`, "wrong bank price"},
 		{`answer("")`, "invalid ports answer from odd"}, {`answer(True)`, "invalid ports answer"}, {`answer("x"*61)`, "invalid ports answer"},
-		{`answer("two\nlines")`, "invalid ports answer"}, {`answer(" padded")`, "invalid ports answer"}, {`answer("x"*60)`, ""},
+		{`answer("two\nlines")`, "invalid ports answer"}, {`answer(" padded")`, "invalid ports answer"}, {`answer("x"*60)`, ""}, {`answer("é"*60)`, ""}, {`answer("a\x1b[2J")`, "invalid ports answer"}, {`answer("a\u202eb")`, "invalid ports answer"}, {`answer("a\u0085b")`, "invalid ports answer"},
 		{`swapped()`, "changed house rules"}, {`dropped()`, "changed house rules"}, {`added()`, "changed house rules"},
 		{`unplaced()`, "house rules need a placed game"},
 		{`begin(STORM+STORM)`, "bad house rules"}, {`begin([rule("",calm)])`, "bad house rules"}, {`begin([rule(7,calm)])`, "bad house rules"},
@@ -156,5 +170,41 @@ func TestHouseRules(t *testing.T) {
 		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("%s: %v", tc.script, err)
 		}
+	}
+}
+
+// A roll can win the game before anyone moves. That clears the dice, but the
+// storm still happened.
+// specscore:verifies feature/local-match#ac:rule-events
+func TestWinningRollKeepsItsEvent(t *testing.T) {
+	const fixture = progressTurnFixture + `
+def storm(facts):
+    return "Closed this turn" if facts["roll"] == 7 else None
+RULES = [{"id":"storm-ports","ports":storm}]
+def go(s,op,arg):
+    return play(s,op,arg,yes,None,None,[],selected_city(),RULES)
+def win(dice):
+    order = [list(range(18)),list(range(17,-1,-1)),list(range(1,18))+[0]]
+    s = go(None,"start",["expansion","off",2,"place",13,["center",0,-1],order])
+    for _ in range(8):
+        go(s,"step",0)
+    go(s,"step",0)
+    s["progress"]["points"][1] = 20
+    go(s,"roll",dice)
+    if [s["won"],s["die"]] != [1,0]:
+        fail("the roll must win at once",s["won"],s["die"])
+    return [[[e["turn"],e["seat"]] for e in s["ruleEvents"]],s["ruleStats"]["storm-ports"]["ports"]["turns"]]
+if win([3,4,4]) != [[[1,1]],[0,1,0]]:
+    fail("lost the winning storm",win([3,4,4]))
+if win([3,3,4]) != [[],[0,0,0]]:
+    fail("invented a storm")
+`
+	thread := &starlark.Thread{Name: "winning-roll"}
+	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, thread, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = starlark.ExecFileOptions(&syntax.FileOptions{TopLevelControl: true}, thread, "winning-roll.star", fixture, globals); err != nil {
+		t.Fatal(err)
 	}
 }
