@@ -14,6 +14,7 @@ import Lean.Data.Json
 #print axioms Market.offerCeiling
 #print axioms Market.inviteCeiling
 #print axioms Market.expiry
+#print axioms Market.closedRates
 
 namespace Market
 open Lean
@@ -71,6 +72,7 @@ def cases : IO Unit := do
               for level in [:4] do
                 let h := [(v,owner,level)]
                 output [toJson "rate",toJson [v,owner,level],toJson (rates 1 enabled h coast)]
+                output [toJson "closed",toJson [v,owner,level],toJson (rates 1 enabled h (openCoast true coast))]
   -- Base, generic, specialist and combined ownership. Each accepted
   -- command becomes the next input, even after a rejected command.
   for homes in [[],[(37,1,2)],[(6,1,1)],[(6,1,3),(37,1,2)]] do
