@@ -122,7 +122,7 @@ The host passes the selected house rules to `play` as a list of dictionaries, ea
 
 | Moment | Facts given | Answer |
 |---|---|---|
-| `ports` | `roll`, the current total of the two dice, or zero before the roll | `None` when ports are open. Otherwise the reason as one line of 1 to 60 printable characters. |
+| `ports` | `roll`, the current total of the two dice, or zero before the roll | `None` when ports are open. Otherwise the reason as one line of 1 to 60 characters, without control characters or invisible marks. |
 
 Give each rule a fresh dictionary with these facts only. It receives neither the match nor any hand. Reject any other answer. Ask again whenever `market.rates` is recomputed and store `[id, reason]` for every rule that closes ports in `market.closed`, in the order of the list. While any rule closes them, calculate rates as if nobody controlled a port. The four-for-one bank trade stays available. A rate from another source, such as a merchant, still applies. The order of the rules never changes a rate.
 

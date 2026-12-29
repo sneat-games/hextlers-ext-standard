@@ -563,7 +563,8 @@ def plain_line(text):
     # Refuse control characters and the invisible marks that reorder text.
     points = [ord(c) for c in text.codepoints()]
     return (points != [] and len(points) <= 60 and " ".join(text.split()) == text and
-            not any([n < 32 or (n >= 127 and n < 160) or (n >= 0x200B and n < 0x2070) or n in (0x061C,0xFEFF) for n in points]))
+            not any([n < 32 or (n >= 127 and n < 160) or (n >= 0x200B and n < 0x2070) or n in (0xAD,0x061C,0x180E,0xFEFF) or
+                     (n >= 0xFFF9 and n <= 0xFFFB) or (n >= 0xE0000 and n < 0xE0080) for n in points]))
 
 def closed_ports(s,rules):
     closed = []

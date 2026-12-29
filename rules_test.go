@@ -159,7 +159,7 @@ func TestHouseRules(t *testing.T) {
 		{`storm_turn()`, ""}, {`calm_discount()`, ""}, {`order()`, ""}, {`silent()`, ""}, {`one_event()`, ""}, {`after_elimination()`, ""}, {`discard_first()`, ""}, {`every_turn()`, ""}, {`plain()`, ""},
 		{`storm_discount()`, "wrong bank price"},
 		{`answer("")`, "invalid ports answer from odd"}, {`answer(True)`, "invalid ports answer"}, {`answer("x"*61)`, "invalid ports answer"},
-		{`answer("two\nlines")`, "invalid ports answer"}, {`answer(" padded")`, "invalid ports answer"}, {`answer("x"*60)`, ""}, {`answer("é"*60)`, ""}, {`answer("a\x1b[2J")`, "invalid ports answer"}, {`answer("a\u202eb")`, "invalid ports answer"}, {`answer("a\u0085b")`, "invalid ports answer"},
+		{`answer("two\nlines")`, "invalid ports answer"}, {`answer(" padded")`, "invalid ports answer"}, {`answer("x"*60)`, ""}, {`answer("é"*60)`, ""}, {`answer("a\x1b[2J")`, "invalid ports answer"}, {`answer("a\u202eb")`, "invalid ports answer"}, {`answer("a\u0085b")`, "invalid ports answer"}, {`answer("a\u00adb")`, "invalid ports answer"},
 		{`swapped()`, "changed house rules"}, {`dropped()`, "changed house rules"}, {`added()`, "changed house rules"},
 		{`unplaced()`, "house rules need a placed game"},
 		{`begin(STORM+STORM)`, "bad house rules"}, {`begin([rule("",calm)])`, "bad house rules"}, {`begin([rule(7,calm)])`, "bad house rules"},
