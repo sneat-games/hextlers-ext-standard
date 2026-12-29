@@ -77,10 +77,51 @@ def silent():
     # A rule may leave this moment alone.
     s = rolled([3,4],[{"id":"quiet"}])
     expect([s["rules"],s["market"]["closed"],s["market"]["rates"][0]],[["quiet"],[],2])
+def notes(s):
+    return [[e["rule"],e["moment"],e["turn"],e["seat"]] for e in s["ruleEvents"]]
+def tally(s,id="storm-ports"):
+    return [s["ruleStats"][id]["ports"][k] for k in ["turns","held"]]
+def one_event():
+    s = rolled([3,4],STORM)
+    turn = s["turn"]
+    expect(notes(s),[["storm-ports","ports",turn,1]])
+    expect(tally(s),[[0,1,0],[0,1,0]])
+    pay(s,4,STORM)
+    expect([notes(s),tally(s)],[[],[[0,1,0],[0,1,0]]])
+    act(s,"step",0,STORM)
+    expect([notes(s),tally(s)],[[],[[0,1,0],[0,1,0]]])
+    # Seat two owns no port in this fixture.
+    for v in [v for a,b,_ in s["market"]["ports"] for v in [a,b]]:
+        if s["sites"][v][0] == 2:
+            s["sites"][v] = [0,0,[]]
+    act(s,"roll",[6,1],STORM)
+    expect([notes(s),tally(s)],[[["storm-ports","ports",s["turn"],2]],[[0,1,1],[0,1,0]]])
+def discard_first():
+    s = begin(STORM)
+    s["bank"] = [[],[0]*6,[8,0,0,0,0,0]]
+    act(s,"roll",[3,4],STORM)
+    expect([s["p"],s["discard"],notes(s)],[2,4,[["storm-ports","ports",s["turn"],1]]])
+    for _ in range(4):
+        act(s,"step",0,STORM)
+        expect(notes(s),[])
+    expect([s["p"],tally(s)],[1,[[0,1,0],[0,1,0]]])
+def always(facts):
+    return "Shut"
+def every_turn():
+    rules = [rule("shut",always),rule("storm",storm),{"id":"quiet"}]
+    s = begin(rules)
+    expect([notes(s),s["market"]["closed"]],[[],[["shut","Shut"]]])
+    for dice,count in [([1,4],1),([3,4],2),([2,2],1)]:
+        s["bank"] = [[],[0]*6,[0]*6]
+        act(s,"roll",dice,rules)
+        expect(len(notes(s)),count)
+        act(s,"step",0,rules)
+    expect([tally(s,"shut")[0],tally(s,"storm")[0]],[[0,2,1],[0,0,1]])
+    expect(sorted(s["ruleStats"]),["shut","storm"])
 def plain():
     s = begin([])
     act(s,"roll",[3,4],[])
-    expect(["rules" in s,"closed" in s["market"],s["market"]["rates"][0]],[False,False,2])
+    expect(["closed" in s["market"],s["market"]["rates"][0]]+[k for k in s if k.startswith("rule")],[False,2])
 def answer(value):
     rolled([3,4],[rule("odd",lambda facts: value if facts["roll"] else None)])
 def swapped():
@@ -94,15 +135,16 @@ def unplaced():
 `
 
 // specscore:verifies feature/local-match#ac:house-rules
+// specscore:verifies feature/local-match#ac:rule-events
 func TestHouseRules(t *testing.T) {
 	source, err := os.ReadFile("pack/standard.star")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ script, want string }{
-		{`storm_turn()`, ""}, {`calm_discount()`, ""}, {`order()`, ""}, {`silent()`, ""}, {`plain()`, ""},
+		{`storm_turn()`, ""}, {`calm_discount()`, ""}, {`order()`, ""}, {`silent()`, ""}, {`one_event()`, ""}, {`discard_first()`, ""}, {`every_turn()`, ""}, {`plain()`, ""},
 		{`storm_discount()`, "wrong bank price"},
-		{`answer("")`, "invalid ports answer"}, {`answer(True)`, "invalid ports answer"}, {`answer("x"*61)`, "invalid ports answer"},
+		{`answer("")`, "invalid ports answer from odd"}, {`answer(True)`, "invalid ports answer"}, {`answer("x"*61)`, "invalid ports answer"},
 		{`answer("two\nlines")`, "invalid ports answer"}, {`answer(" padded")`, "invalid ports answer"}, {`answer("x"*60)`, ""},
 		{`swapped()`, "changed house rules"}, {`dropped()`, "changed house rules"}, {`added()`, "changed house rules"},
 		{`unplaced()`, "house rules need a placed game"},

@@ -566,9 +566,35 @@ def closed_ports(s,rules):
             why = rule["ports"]({"roll":s["die"]})
             if why != None:
                 if type(why) != "string" or not why or len(why) > 60 or " ".join(why.split()) != why:
-                    fail("invalid ports answer")
+                    fail("invalid ports answer from "+rule["id"])
                 closed.append([rule["id"],why])
     return closed
+
+# specscore:implements feature/local-match#req:rule-events
+# The game asks a rule many times in one turn. Only Standard records what came
+# of it: once for each rule and turn, for the seat whose turn it is.
+def start_notes(s,rules):
+    seats = len(s["score"])
+    s["ruleNoted"],s["ruleEvents"] = [0,[]],[]
+    s["ruleStats"] = {rule["id"]: {"ports":{"turns":[0]*seats,"held":[0]*seats}} for rule in rules if "ports" in rule}
+
+def note_rules(s):
+    if s["ruleNoted"][0] != s["turn"]:
+        s["ruleNoted"] = [s["turn"],[]]
+    noted, s["ruleEvents"] = s["ruleNoted"][1], []
+    if not s["die"]:
+        return
+    # A pending discard or card choice can hand the move to another seat.
+    seat = s.get("progressActor",0) or s["roller"] or s["p"]
+    held = any([s["sites"][v][0] == seat and s["sites"][v][1] in (1,2,3)
+                for a,b,_ in s["market"]["ports"] for v in (a,b)])
+    for id,_ in s["market"]["closed"]:
+        if id not in noted:
+            noted.append(id)
+            s["ruleEvents"].append({"rule":id,"moment":"ports","turn":s["turn"],"seat":seat})
+            stats = s["ruleStats"][id]["ports"]
+            stats["turns"][seat] += 1
+            stats["held"][seat] += int(held)
 
 def rule_ids(rules):
     ids = [rule["id"] for rule in rules]
@@ -1111,6 +1137,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             if not placing:
                 fail("house rules need a placed game")
             s["rules"] = house
+            start_notes(s,rules)
         if len(arg) >= 5:
             target = arg[4]
             if type(target) == "dict" and target.keys() == ["untilWon"]:
@@ -1238,6 +1265,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             if rules:
                 market["closed"] = closed_ports(s,rules)
             market["rates"] = port_rates(s,market,city)
+        if rules:
+            note_rules(s)
     if extras or city != None or "market" in s:
         check_resources(s)
     if city != None:
