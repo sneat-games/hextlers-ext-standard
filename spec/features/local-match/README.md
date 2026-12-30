@@ -81,6 +81,14 @@ After placement, cycle through the surviving seats. Each seat in a placed game h
 
 Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
 
+#### REQ: longest-route
+
+In both placement presets, count each player's longest continuous trail of their own roads. A trail can revisit an intersection and can use each road at most once. At a rival home or knight it can start or end. It cannot pass through that intersection. An active or inactive knight blocks equally. The roads remain in place and may be used on another trail. Friendly homes and knights permit passage.
+
+Award two points for Longest Route. A player needs at least five roads on one trail. A unique leader takes the award. If several players share the qualifying lead, the current holder keeps it only if among those leaders. Leave it vacant on any other tie or when no one qualifies.
+
+Track public facts in `route` with `holder` (seat ID, zero when vacant), `lengths` (one entry per seat after a leading zero), `minimum` (five) and `points` (two). Publish the lengths during placement. Recompute affected lengths after each board change, including occupied or vacated intersections, built and removed roads, progress decisions and elimination. Publish changes after each command, including a road removal followed by a queued free rebuild. Rebuild scores from surviving homes, other public bonuses and the current award before checking victory. Keep the existing timing of queued decisions. Replay with the recorded pack revision.
+
 #### REQ: supplies
 
 Use six slots for every placed resource balance and ordinary price, in storage order wood, stone, brick, iron, grain, wool. Reserve iron at zero unless Iron World is enabled. Keep costs and resources identical between presets. Show wood, brick, stone, grain and wool first, then iron if enabled. Keep the three expansion commodities separate. All opening placements are free.
@@ -297,6 +305,12 @@ For a decision that needs committed randomness, the city provider sets the priva
 **Given** each mode, **when** a player game starts with the fifth argument omitted, **then** the target is 10 in Standard and 13 in Cities & Knights. Check every integer from 0 through 31 and reject noninteger targets (both bare and inside the tag), malformed tags and malformed profiles. Verify that every accepted goal starts normal placement and remains fixed through play. Reject attempted edits at setup and on a roll.
 
 **Given** each accepted target and two to four players, **when** the leading score is one below, equal to or one above the target, **then** Lean and Starlark agree on play continuing, winner or draw. Include single survivors, tied leaders, ordinary actions and the final End turn. Verify a city upgrade at both defaults and custom targets via the menu. For tagged goals check ties continue, a single survivor wins and play continues well beyond turn 24 × N.
+
+### AC: longest-route
+
+**Given** lines, branches, an alternate path around a blocker, loops and two circuits joined by a road, **when** computing lengths, **then** Lean and Starlark agree. Rival homes and knights stop passage immediately while preserving the roads. Vacating a blocking intersection can restore the full route. Verify the minimum, incumbent ties, an outright successor, vacancy on tied successors and removal of a defeated holder's roads and points.
+
+**Given** a route that qualifies through paid or free road building, **when** it reaches the target with the award, **then** victory uses the updated score after any queued decisions. Removing a road and rebuilding it have separate visible results. Test four seats with fifteen roads each on the standard map under the two-million-step budget.
 
 ### AC: supplies
 

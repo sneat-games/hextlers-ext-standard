@@ -1080,7 +1080,79 @@ def showDealt : IO Unit := do
 
 end Dealt
 
+namespace LongestRoute
+
+abbrev Road := Nat × Nat
+abbrev OwnedRoad := Nat × Nat × Nat
+
+def high (values : List Nat) : Nat := values.foldl max 0
+
+-- Specification by deletion: take one road, then consider every continuation
+-- in the remaining graph. A rival site ends an arriving trail.
+-- specscore:formalizes feature/local-match#req:longest-route
+def extend (blocked : List Nat) : Nat → List Road → Nat → Nat
+  | 0, _, _ => 0
+  | fuel + 1, remaining, point =>
+    if point ∈ blocked then 0 else
+    high (remaining.filterMap fun (a,b) =>
+      if point == a then some (1 + extend blocked fuel (remaining.erase (a,b)) b)
+      else if point == b then some (1 + extend blocked fuel (remaining.erase (a,b)) a)
+      else none)
+
+def length (roads : List OwnedRoad) (sites : List Nat) (seat : Nat) : Nat :=
+  let owned := roads.filterMap fun (a,b,p) => if p == seat then some (a,b) else none
+  let blocked := (List.range sites.length).filter fun i => sites[i]! != 0 && sites[i]! != seat
+  high (owned.flatMap fun (a,b) =>
+    let remaining := owned.erase (a,b)
+    [1 + extend blocked remaining.length remaining a, 1 + extend blocked remaining.length remaining b])
+
+def holder (lengths : List Nat) (incumbent : Nat) : Nat :=
+  let top := high lengths
+  if top < 5 then 0
+  else if lengths[incumbent]?.getD 0 = top then incumbent
+  else match (List.range lengths.length).filter (fun p => lengths[p]! == top) with
+  | [p] => p
+  | _ => 0
+
+theorem blockedEndsTrail (blocked : List Nat) (fuel : Nat) (roads : List Road) (point : Nat)
+    (occupied : point ∈ blocked) : extend blocked fuel roads point = 0 := by
+  cases fuel <;> simp [extend, occupied]
+
+theorem incumbentKeepsQualifyingLead (lengths : List Nat) (incumbent : Nat)
+    (qualifies : 5 ≤ high lengths) (leads : lengths[incumbent]?.getD 0 = high lengths) :
+    holder lengths incumbent = incumbent := by
+  simp [holder, Nat.not_lt_of_ge qualifies, leads]
+
+def line (pieces : Nat) : List OwnedRoad := (List.range pieces).map fun i => (i,i+1,1)
+
+def loops : List OwnedRoad :=
+  line 5 ++ [(0,5,1),(5,6,1),(6,7,1),(7,8,1),(8,9,1),(9,10,1),(10,11,1),(6,11,1)]
+
+theorem connectedLoopsUseTheirBridge : length loops (List.replicate 12 0) 1 = 13 := by decide
+
+theorem vacantWithTiedSuccessors : holder [0,4,6,6] 1 = 0 := by decide
+
+def examples : IO Unit := do
+  let contested := [0,0,0,2,0,0,0,0,0,0,0,0]
+  let empty := List.replicate 12 0
+  for (roads,sites,seat) in [(line 6,empty,1),(line 6,contested,1),
+      (line 4 ++ [(2,9,1)],empty,1),(line 5 ++ [(0,5,1),(2,9,1)],empty,1),
+      (loops,empty,1),(loops,contested,1),([],empty,1),
+      (line 6 ++ [(6,7,2),(7,8,2)],empty,2)] do
+    IO.println (roads.map fun (a,b,p) => [a,b,p])
+    IO.println sites
+    IO.println s!"{seat} {length roads sites seat}"
+  for a in [3:8] do
+    for b in [3:8] do
+      for c in [3:8] do
+        for incumbent in [:4] do
+          IO.println s!"{a} {b} {c} {incumbent} {holder [0,a,b,c] incumbent}"
+
+end LongestRoute
+
 def main (args : List String) : IO Unit := do
+  if args == ["longest-route"] then
+    return ← LongestRoute.examples
   if args == ["dealt"] then
     return ← Dealt.showDealt
   if args == ["robber"] then
