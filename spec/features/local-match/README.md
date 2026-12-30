@@ -201,9 +201,15 @@ In each placed game resolve any city event first. On a seven in Iron World, reso
 
 Process affected seats clockwise from the roller. While `discard` is positive, keep the roll, turn and original `roller`. Set `p` to the current responder. Allow only a valid step index for a freshly computed `["discard", kind]` menu, one option per held kind in market IDs, highest quantity first with lower IDs breaking ties. Remove one card, decrement the fixed debt and refresh the menu. Skip eliminated seats. Once no debts remain reset `roller` and `discard` to zero, restore the active seat and resolve any required robber decisions before exposing its regular action menu. Discarding earns no bonus. Hosts give each affected seat one 60-second decision window (`clock.turn`) and, on timeout, repeatedly submit choice zero from each refreshed menu until that seat's debt is cleared. Hosts must keep the queue and other players' options private.
 
+#### REQ: development
+
+Only a placed Standard start with a seventh argument containing the single field `development` enables the private development deck. The host supplies a secret permutation of all 25 indices. Each purchase spends one stone, one grain and one wool, takes the next card and leaves its identity private. Reject an empty supply and keep these cards outside ordinary discard, trade and robbery hands. The earlier Standard opening and automatic Guilds progress draws remain unchanged.
+
+A player may play one previously held action before rolling or in the action phase. Patrol moves the robber without discards. The first to three completed patrols receives two points and retains them on a tie. Roadworks builds up to two legal free roads from stock. Harvest grants two selected resources, including two of the same kind. Levy collects one chosen resource type from living opponents. Charters score one private point each, including on purchase, and appear in the final totals. Record played cards publicly.
+
 #### REQ: robber
 
-Enable the Standard robber only with the seventh start argument `"robber"`. Preserve earlier two- through six-argument starts, including their state shapes and replay semantics. Reject this marker in the expansion, which uses its provider's seven rule. Set `robberOnline` to true, `progressPhase` to the empty string and `robber` to the desert index **after** resolving the island. Start off the board (`-1`) if Iron World or a replacement removes the desert.
+Enable the Standard robber when the seventh start argument is either `"robber"` or a single-field object containing the validated `development` permutation. Only the latter also enables the deck. Preserve earlier two- through six-argument starts, including their state shapes and replay semantics. Reject both forms in the expansion, which uses its provider's seven rule. Set `robberOnline` to true, `progressPhase` to the empty string and `robber` to the desert index **after** resolving the island. Start off the board (`-1`) if Iron World or a replacement removes the desert.
 
 On every seven, after production and all discard debts, the original roller must move the robber even if nobody discarded. In `robber-seven` offer `["progress-robber",tile]` in ascending index order, excluding the current position. Any other tile is legal, including the desert. Block only the occupied tile, starting with the next production. A blocked tile pays no adjacent buildings and triggers no production callbacks, including Farm. Moving away restores the old tile's normal production. This leaves the separate active harvest on non-seven rolls unchanged.
 
@@ -361,6 +367,10 @@ For a decision that needs committed randomness, the city provider sets the priva
 **Given** a seven, **when** testing 160 threshold and survival cases, 64 resource and commodity menus with all possible single-card debits and 96 clockwise seat masks, **then** Lean and Starlark agree. Prove a safe hand owes nothing and the remaining hand rounds up when over the limit. Test event awards, a commodity-only hand, odd totals, fixed debts, rejection of trades, repeat rolls, malformed offers and stale menus, wall safety and restoration of the roller. Verify that only the city provider supplies wall offers and charges for them, including when a vertex number coincides with an improvement track.
 
 **Given** an iron mountain at index 9 or 4, **when** each of the six white and red pairs totals seven, **then** compare the updated iron holdings and complete debt order with Lean. Verify the event precedes production, both city types and a linked farm pay once, a settlement takes a seven-card hand to eight with four owed, and a wall-protected hand at nine becomes ten with five owed when the farm pays. Verify no active harvest even with a white six and a knight. Discard newly received iron, finish the queue, and reject a mutation that calculates debts before production. Verify both presets and all replacement resources pay nothing on seven without Iron World.
+
+### AC: development
+
+**Given** a fresh Standard deck, **when** buying and playing, **then** verify the exact cost and top card, no immediate play, depletion, charter victory, one play per turn, patrol before rolling, leader ties, free roads with limited stock, repeated harvest, levy conservation and rejection of invalid permutations and stale commands.
 
 ### AC: robber
 
