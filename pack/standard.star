@@ -294,7 +294,9 @@ def rotate(s, city=None):
     if "opening" in s:
         s["maneuvered"], s["recruited"] = False,False
         p = s["p"]
-        if "progressActor" in s:
+        if "development" in s:
+            development_turn(s)
+        elif "progressActor" in s:
             begin_progress_turn(s,city)
         else:
             s["before"] = public_window(s["cards"][p])
@@ -965,6 +967,8 @@ def menu(s, ask, campaign, extras, city=None):
                 fail("invalid progress choice")
             known[m[1]] = True
             moves.append(m)
+    if "development" in s:
+        moves.extend(development_choices(s,False))
     return safe_menu(moves)
 
 def action_price(s,m,city):
@@ -1047,13 +1051,18 @@ def refresh_scores(s,city,previous_routes):
             any([type(n) != "int" or n < board[p] or (n and not board[p]) for p,n in enumerate(s["score"])])):
             fail("invalid progress score")
     refresh_routes(s,previous_routes)
+    if "development" in s:
+        development_army(s)
     if "route" in s and s["route"]["holder"]:
         s["score"][s["route"]["holder"]] += ROUTE_POINTS
 
 def finish_move(s,city,ended,goal):
     if type(s["goal"]) != "int" or s["goal"] != goal:
         fail("changed victory goal")
-    s["won"] = race_winner(s["score"],goal) if s.get("untilWon") else turn_outcome(s["turn"],s["score"],ended,goal)
+    if "development" in s:
+        s["won"] = development_result(s,ended,goal)
+    else:
+        s["won"] = race_winner(s["score"],goal) if s.get("untilWon") else turn_outcome(s["turn"],s["score"],ended,goal)
     s["menu"] = []
     if ended or s["won"]:
         s["die"] = 0
@@ -1061,6 +1070,142 @@ def finish_move(s,city,ended,goal):
             s["dice"], s["awards"] = [],[]
         if not s["won"]:
             rotate(s,city)
+
+# specscore:implements feature/local-match#req:development
+# Only a new, explicitly committed Standard game has this state. The host
+# supplies the secret permutation. No command accepts a requested draw.
+DEVELOPMENT_PILE = ["patrol"]*14 + ["charter"]*5 + ["roadworks","harvest","levy"]*2
+DEVELOPMENT_PRICE = [0,1,0,0,1,1]
+
+def development_start(s,order):
+    if (type(order) != "list" or len(order) != len(DEVELOPMENT_PILE) or
+        any([type(i) != "int" for i in order]) or sorted(order) != list(range(len(order)))):
+        fail("bad development order")
+    s["development"] = {
+        "pile":[DEVELOPMENT_PILE[i] for i in order],
+        "hands":[[] for _ in s["score"]], "played":[], "new":[], "used":False,
+        "army":[0]*len(s["score"]), "leader":0, "effect":"", "left":0,
+    }
+
+def development_choices(s,before):
+    d,p = s["development"],s["p"]
+    moves = [["wait"]] if before else []
+    if not before and d["pile"] and affordable(s["bank"][p],DEVELOPMENT_PRICE):
+        moves.append(["development-buy"])
+    if not d["used"]:
+        # A second, newly acquired copy does not lock an older one.
+        ready = d["hands"][p][:]
+        for card in d["new"]:
+            ready.remove(card)
+        for card in {c:True for c in ready if c != "charter"}:
+            moves.append(["development-play",card])
+    return moves
+
+def development_turn(s):
+    d = s["development"]
+    d["new"],d["used"] = [],False
+    s["before"] = s["cards"][s["p"]] > 0
+    if s["before"]:
+        s["menu"] = development_choices(s,True)
+
+def development_army(s):
+    d = s["development"]
+    army = [power if s["score"][p] else 0 for p,power in enumerate(d["army"])]
+    high = max(army)
+    leader = d["leader"]
+    if high < 3:
+        leader = 0
+    elif army[leader] != high:
+        leaders = [i for i,n in enumerate(army) if n == high]
+        leader = leaders[0] if len(leaders) == 1 else 0
+    d["leader"] = leader
+    if leader:
+        s["score"][leader] += 2
+
+def development_result(s,ended,goal):
+    # Keep concealed points out of public scores until the game ends.
+    totals = s["score"][:]
+    for seat,hand in enumerate(s["development"]["hands"]):
+        if totals[seat]:
+            totals[seat] += len([card for card in hand if card == "charter"])
+    won = race_winner(totals,goal) if s.get("untilWon") else turn_outcome(s["turn"],totals,ended,goal)
+    if won:
+        s["score"] = totals
+    return won
+
+def development_effect_menu(s,ask,campaign,extras):
+    d = s["development"]
+    if d["effect"] == "roadworks":
+        return [["progress-build",m[1],m[2]] for m in candidates(s,ask,campaign)
+                if m[0] == "road" and all([ext["permit"](s,m[:]) == True for ext in extras])]
+    if d["effect"] in ("harvest","levy"):
+        return [["development-resource",kind] for kind in s["market"]["kinds"]]
+    fail("invalid development effect")
+
+def development_continue(s,ask,campaign,extras,previous_routes):
+    d = s["development"]
+    refresh_scores(s,None,previous_routes)
+    if d["left"]:
+        moves = development_effect_menu(s,ask,campaign,extras)
+        if moves:
+            s["progressPhase"],s["menu"] = "development-"+d["effect"],moves
+            return
+    d["effect"],d["left"],s["progressPhase"] = "",0,""
+    finish_move(s,None,False,s["goal"])
+
+def development_play(s,m,ask,campaign,extras,previous_routes):
+    d,p = s["development"],s["p"]
+    hand = d["hands"][p]
+    s["before"] = False
+    if m == ["wait"]:
+        s["menu"] = []
+        return
+    if m == ["development-buy"]:
+        for i,n in enumerate(DEVELOPMENT_PRICE):
+            s["bank"][p][i] -= n
+        card = d["pile"].pop(0)
+        hand.append(card)
+        d["new"].append(card)
+    else:
+        card = m[1]
+        hand.remove(card)
+        d["played"].append([p,card])
+        d["used"],d["effect"] = True,card
+        if card == "patrol":
+            d["army"][p] += 1
+            s["progressPhase"] = "robber-seven"
+            s["menu"] = robber_menu(s)
+        else:
+            d["left"] = 1 if card == "levy" else 2
+    s["cards"][p] = len(hand)
+    if d["effect"] != "patrol":
+        development_continue(s,ask,campaign,extras,previous_routes)
+
+def development_step(s,arg,ask,campaign,extras,previous_routes):
+    d,p = s["development"],s["p"]
+    if d["effect"] == "patrol":
+        robber_step(s,arg)
+        if s["progressPhase"]:
+            return
+    else:
+        if (d["left"] < 1 or s["progressPhase"] != "development-"+d["effect"] or
+            s["menu"] != development_effect_menu(s,ask,campaign,extras) or
+            type(arg) != "int" or arg < 0 or arg >= len(s["menu"])):
+            fail("stale development choice")
+        move = s["menu"][arg]
+        kind = move[1]
+        if d["effect"] == "roadworks":
+            s["stock"][p] -= 1
+            s["roads"].append([move[1],move[2],p])
+        elif d["effect"] == "harvest":
+            s["bank"][p][kind] += 1
+        else:
+            for seat in range(1,len(s["score"])):
+                if seat != p and s["score"][seat]:
+                    s["bank"][p][kind] += s["bank"][seat][kind]
+                    s["bank"][seat][kind] = 0
+        d["left"] -= 1
+    development_continue(s,ask,campaign,extras,previous_routes)
 
 # specscore:implements feature/local-match#req:robber
 # The placed Standard profile uses the same private menu and random sample
@@ -1117,7 +1262,8 @@ def robber_transfer(s,sample):
 
 def robber_step(s,arg):
     if (s["mode"] != "standard" or s.get("robberOnline") != True or
-        s["die"] != 7 or s["discard"] or s["queue"] or s["roller"] or
+        (s["die"] != 7 and s.get("development",{}).get("effect") != "patrol") or
+        s["discard"] or s["queue"] or s["roller"] or
         type(s["robber"]) != "int" or s["robber"] < -1 or s["robber"] >= len(s["tiles"]) or
         (s["progressPhase"] != "robber-draw" and ("progressRandom" in s or "robberVictim" in s)) or
         s["menu"] != robber_menu(s)):
@@ -1229,7 +1375,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             s["goal"] = target
         race = s.get("untilWon")
         goal = s["goal"]
-        robber = len(arg) == 7 and arg[6] == "robber"
+        development = len(arg) == 7 and type(arg[6]) == "dict" and arg[6].keys() == ["development"]
+        robber = development or (len(arg) == 7 and arg[6] == "robber")
         if robber and s["mode"] != "standard":
             fail("robber profile requires Standard")
         progress = len(arg) == 7 and not robber
@@ -1247,6 +1394,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
                 arrange_island(s,target,resource)
             if robber:
                 robber_start(s)
+            if development:
+                development_start(s,arg[6]["development"])
         city = city_provider(s,city)
         if city != None:
             city["setup"](s)
@@ -1291,6 +1440,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         if progress:
             progress_step(s,arg,city)
             advance_progress(s,extras,city,goal,previous_routes)
+        elif s.get("development",{}).get("effect"):
+            development_step(s,arg,ask,campaign,extras,previous_routes)
         else:
             robber_step(s,arg)
     elif s.get("discard",0):
@@ -1316,6 +1467,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         if progress:
             progress_step(s,arg,city)
             advance_progress(s,extras,city,goal,previous_routes)
+        elif "development" in s:
+            choices = development_choices(s,True)
+            if s["menu"] != choices or arg < 0 or arg >= len(choices):
+                fail("stale development choice")
+            development_play(s,choices[arg],ask,campaign,extras,previous_routes)
         else:
             decide_before(s,arg)
     elif op == "roll" and not s["die"]:
@@ -1333,7 +1489,9 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         if moves != s["menu"] or arg < 0 or arg >= len(moves):
             fail("stale or invalid choice")
         m = moves[arg]
-        if progress and m[0] == "progress-play":
+        if "development" in s and m[0] in ("development-buy","development-play"):
+            development_play(s,m,ask,campaign,extras,previous_routes)
+        elif progress and m[0] == "progress-play":
             progress_step(s,arg,city)
             advance_progress(s,extras,city,goal,previous_routes)
         elif progress and m[0] == "wait":
