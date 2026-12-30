@@ -320,3 +320,33 @@ func TestLongestRouteBudget(t *testing.T) {
 		t.Fatal("an unchanged roll unexpectedly cost more steps than searching all four networks")
 	}
 }
+
+// specscore:verifies feature/local-match#ac:spacing
+func TestCandidateEndpointAccess(t *testing.T) {
+	th := &starlark.Thread{Name: "legal roads"}
+	policy, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const check = `
+def deny(*args):
+    return False
+
+def check():
+    # 0 has our home, 1 has our road, 2 has a rival unit on our road.
+    # Road 0-1 is legal at both ends and must occur only once.
+    s = {"p":1, "sites":[[1,1,[]],[0,0,[]],[2,0,[[9,1]]],[0,0,[]],[0,0,[]],[0,0,[]]],
+         "edges":[[0,1],[0,5],[1,2],[1,3],[1,4],[2,3],[3,4],[4,5]],
+         "roads":[[1,2,1],[1,3,2],[0,5,2]], "stock":[0,1,1], "combat":"off"}
+    expected = [["wait"],["road",0,1],["road",1,4]]
+    if candidates(s,deny,None) != expected:
+        fail("endpoint, blocking or ordering changed", candidates(s,deny,None))
+    s["stock"][1] = 0
+    if candidates(s,deny,None) != [["wait"]]:
+        fail("offered a road with no stock")
+check()
+`
+	if _, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "endpoints.star", check, policy); err != nil {
+		t.Fatal(err)
+	}
+}
