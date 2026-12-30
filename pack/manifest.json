@@ -1,5 +1,5 @@
 {
-  "id":"standard", "revision":20, "provides":["match.local@2","match.house-rules@1"],
+  "id":"standard", "revision":21, "provides":["match.local@2","match.house-rules@1"],
   "requires":["structures.cities@1","structures.settlements@1","military.knight-levels@1"],
   "rule":"local-match#req:turn",
   "action":{"name":"standard",
