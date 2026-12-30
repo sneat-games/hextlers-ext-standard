@@ -157,8 +157,11 @@ def start(mode, combat, seats=2):
 # specscore:implements feature/local-match#req:spacing
 def blocked_sites(s):
     blocked = {}
-    for a,b in s["edges"]:
-        if s["sites"][a][1] or s["sites"][b][1]:
+    sites = s["sites"]
+    for edge in s["edges"]:
+        a = edge[0]
+        b = edge[1]
+        if sites[a][1] or sites[b][1]:
             blocked[a], blocked[b] = True, True
     return blocked
 
@@ -366,34 +369,44 @@ def candidates(s, ask, campaign):
     p, sites = s["p"], s["sites"]
     blocked = blocked_sites(s)
     out = [["wait"]]
-    ends = {}
+    # Vertex IDs are in [0,n). A directed pair fits in one integer, with
+    # the same endpoint order as the board. Only our own network can extend.
+    n = len(sites)
+    ends = [False] * n
     taken = {}
-    for a,b,owner in s["roads"]:
-        taken[(a,b)] = True
-        if p == owner:
-            ends[a], ends[b] = True, True
-    for i,(owner,base,army) in enumerate(sites):
-        if (owner and owner != p) or (not owner and i not in ends):
+    for road in s["roads"]:
+        a = road[0]
+        b = road[1]
+        taken[a*n+b] = True
+        if road[2] == p:
+            ends[a] = True
+            ends[b] = True
+    extend = [False] * n
+    for i in range(n):
+        site = sites[i]
+        owner = site[0]
+        if owner != p and (owner or not ends[i]):
             continue
-        if not base and i in ends and i not in blocked:
+        extend[i] = True
+        base = site[1]
+        army = site[2]
+        if not base and ends[i] and i not in blocked:
             out.append(["settle",i])
         if base == 1 and ask("develop","settlement","city","own"):
             out.append(["city",i])
         if base == 2 and ask("develop","city","metropolis","own"):
             out.append(["metropolis",i])
-        if (base or i in ends) and (not army or s["combat"] == "on") and ask("develop","vacant","1","own"):
+        if (base or ends[i]) and (not army or s["combat"] == "on") and ask("develop","vacant","1","own"):
             out.append(["recruit",i])
         for kid,rank in army:
             if rank < 3 and ask("develop",str(rank),str(rank+1),"own"):
                 out.append(["promote",i,kid])
     if s["stock"][p]:
-        for a,b in s["edges"]:
-            if (a,b) in taken:
-                continue
-            for i in [a,b]:
-                if sites[i][0] == p or (not sites[i][0] and i in ends):
-                    out.append(["road",a,b])
-                    break
+        for edge in s["edges"]:
+            a = edge[0]
+            b = edge[1]
+            if (extend[a] or extend[b]) and a*n+b not in taken:
+                out.append(["road",a,b])
     if s["combat"] == "on":
         out.extend(campaign(s,ask))
     return out
@@ -438,9 +451,12 @@ def check_resources(s):
     placed = "opening" in s
     width = RESOURCES if placed else (4 if s.get("farm",False) or s.get("iron",False) else 2)
     for vector in s["cost"].values() + s["bank"][1:]:
-        if (type(vector) != "list" or len(vector) != width or
-            any([type(n) != "int" or n < 0 for n in vector]) or
-            (placed and not s["iron"] and vector[3] != 0)):
+        if type(vector) != "list" or len(vector) != width:
+            fail("invalid resource vector")
+        for n in vector:
+            if type(n) != "int" or n < 0:
+                fail("invalid resource vector")
+        if placed and not s["iron"] and vector[3] != 0:
             fail("invalid resource vector")
 
 # specscore:implements feature/local-match#req:city-economy
@@ -459,7 +475,8 @@ def check_city(s):
     walls = s.get("walls")
     if type(walls) != "list" or len(walls) != len(s["sites"]):
         fail("invalid walls")
-    for i,owner in enumerate(walls):
+    for i in range(len(walls)):
+        owner = walls[i]
         if (type(owner) != "int" or owner < 0 or owner >= len(s["score"]) or
             (owner and (s["sites"][i][0] != owner or s["sites"][i][1] not in (2,3)))):
             fail("invalid wall owner")
@@ -881,10 +898,10 @@ def knight_routes(s):
             roads.setdefault(a,[]).append(b)
             roads.setdefault(b,[]).append(a)
     moves = []
-    for src,(owner,_,army) in enumerate(sites):
-        if owner != p or src not in roads:
+    for src in range(len(sites)):
+        if sites[src][0] != p or src not in roads:
             continue
-        ready = [kid for kid,_ in army if str(kid) in s["mobile"] and active.get(str(kid))]
+        ready = [kid for kid,_ in sites[src][2] if str(kid) in s["mobile"] and active.get(str(kid))]
         if not ready:
             continue
         seen, queue = {src: True}, [src]
