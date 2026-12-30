@@ -46,6 +46,12 @@ In new Standard games the [robber](spec/features/local-match/README.md#req-robbe
 
 Steal one random resource from a rival with a settlement or city on the new tile and at least one resource card. Choose the rival if several qualify. A lone eligible rival is selected automatically. If nobody qualifies, carry on with the turn. The authority draws one card using a logged sample, weighted by the number of each resource held. The mandatory choices earn no time bonus.
 
+## Standard development cards
+
+Standard pack revision 22 adds an opt-in [development deck](spec/features/local-match/README.md#req-development). To enable it, use a seventh start argument of `{"development": order}` in place of `"robber"`. The host privately shuffles all 25 indices, preserves the committed order for replay, and never includes it in an in-progress public view. Each purchase spends one stone, one grain and one wool. A purchase can win immediately with a hidden Charter. Keep the newly bought actions for a later turn.
+
+Play one older action before rolling or after production. Patrol moves the robber without a discard. Three patrols earn two points until another player has played more. Roadworks lays up to two free roads. Harvest takes two resources of your choice. Levy collects one resource type from all active opponents. The public view may show played cards, hand sizes, remaining supply and patrol totals. Only the owner sees held identities. Guilds & Knights retains its own automatic progress awards.
+
 ## Results
 
 When a seat loses its last home, clear its remaining units, farms and roads and skip its turns. Roads cleared this way count as lost. Win by holding the sole lead at or above the chosen target or being the last player with a home. Legacy integer and omitted goals retain their cutoff after 24 turns per starting seat. In that format the highest score wins at the cutoff and a tied finish is a draw, including an immediate tie at the target.
