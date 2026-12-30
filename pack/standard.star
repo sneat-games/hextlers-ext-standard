@@ -61,6 +61,70 @@ def eliminate(s, seat):
     s["lost"][seat] += len(s["roads"])-len(roads)
     s["roads"] = roads
 
+# specscore:implements feature/local-match#req:longest-route
+ROUTE_MINIMUM = 5
+ROUTE_POINTS = 2
+
+def route_edge(sites,a,b,p):
+    # Site ownership represents either a home or a knight of any readiness.
+    return (a,b,sites[a][0] not in (0,p),sites[b][0] not in (0,p))
+
+def route_networks(s):
+    if "route" not in s:
+        return None
+    networks = [[] for _ in s["score"]]
+    sites = s["sites"]
+    for a,b,p in s["roads"]:
+        networks[p].append(route_edge(sites,a,b,p))
+    return networks
+
+def route_length(roads,sites,seat):
+    return longest_trail([route_edge(sites,a,b,seat) for a,b,p in roads if p == seat])
+
+def longest_trail(network):
+    if not network:
+        return 0
+    outgoing, frontier = {},{}
+    for i,(a,b,block_a,block_b) in enumerate(network):
+        road = 1 << i
+        if not block_a:
+            outgoing.setdefault(a,[]).append((b,road))
+        if not block_b:
+            outgoing.setdefault(b,[]).append((a,road))
+        # Either end can start or terminate a trail even when occupied.
+        frontier[(a,road)], frontier[(b,road)] = True,True
+    # A vertex can occur again, but its used edges cannot. Paths with the
+    # same endpoint and used edges have exactly the same continuations.
+    for length in range(1,len(network)):
+        following = {}
+        for endpoint,used in frontier:
+            for other,road in outgoing.get(endpoint,()):
+                if not (used & road):
+                    following[(other,used | road)] = True
+        if not following:
+            return length
+        frontier = following
+    return len(network)
+
+def route_holder(lengths,incumbent):
+    high = max(lengths)
+    if high < ROUTE_MINIMUM:
+        return 0
+    if lengths[incumbent] == high:
+        return incumbent
+    leaders = [p for p,length in enumerate(lengths) if length == high]
+    return leaders[0] if len(leaders) == 1 else 0
+
+def refresh_routes(s,previous):
+    current = route_networks(s)
+    if current == None or current == previous:
+        return
+    route = s["route"]
+    for p in range(1,len(current)):
+        if previous == None or current[p] != previous[p]:
+            route["lengths"][p] = longest_trail(current[p])
+    route["holder"] = route_holder(route["lengths"],route["holder"])
+
 def start(mode, combat, seats=2):
     if type(seats) != "int" or seats < 2 or seats > 4:
         fail("bad seat count")
@@ -243,6 +307,7 @@ def begin_placement(s):
     s["score"] = [0]*(n+1)
     s["roads"] = []
     s["stock"] = [0]+[15]*n
+    s["route"] = {"holder":0,"lengths":[0]*(n+1),"minimum":ROUTE_MINIMUM,"points":ROUTE_POINTS}
     s["dice"], s["awards"] = [],[]
     s["opening"], s["openingSite"] = 1,-1
     s["clock"], s["before"], s["cards"] = CLOCK,False,[0]*(n+1)
@@ -261,7 +326,8 @@ def placement_menu(s):
         if resource >= 0:
             for v in tile:
                 resources[v].append(resource)
-    order = [(-len(r),int(3 not in r),int(2 not in r),v) for v,r in enumerate(resources) if v not in blocked]
+    order = [(-len(r),0 if 3 in r else 1,0 if 2 in r else 1,v)
+             for v,r in enumerate(resources) if v not in blocked]
     return [[kind,key[3]] for key in sorted(order)]
 
 def place(s,m):
@@ -269,11 +335,16 @@ def place(s,m):
     if m[0] == "road":
         s["roads"].append([m[1],m[2],p])
         s["stock"][p] -= 1
+        # Every opening road touches its new home, so settlement spacing
+        # keeps later opposing homes off both of that road's endpoints.
         if s["opening"] > 2*n:
+            s["route"]["lengths"][p] = route_length(s["roads"],s["sites"],p)
             for i,tile in enumerate(s["tiles"]):
                 resource = s["terrain"][i][0]
                 if resource >= 0 and s["openingSite"] in tile:
                     s["bank"][p][resource] += 1
+        else:
+            s["route"]["lengths"][p] = 1
         s["openingSite"] = -1
     else:
         v = m[1]
@@ -945,7 +1016,7 @@ def apply_ordinary(s, m, resolve, extras, city=None):
         if "opening" in s and k in MANEUVERS:
             s["maneuvered"] = True
 
-def apply_move(s, m, resolve, extras, city=None, goal=None):
+def apply_move(s, m, resolve, extras, city=None, goal=None, previous_routes=None):
     if goal == None:
         goal = s["goal"]
     if m[0] in ("improve","wall","activate"):
@@ -956,10 +1027,10 @@ def apply_move(s, m, resolve, extras, city=None, goal=None):
             city["reconcile"](s)
     if m[0] != "wait" and "progressActor" in s:
         city["progress"](s,"applied",m[:])
-    refresh_scores(s,city)
+    refresh_scores(s,city,previous_routes)
     finish_move(s,city,m[0] == "wait" or "opening" not in s,goal)
 
-def refresh_scores(s,city):
+def refresh_scores(s,city,previous_routes):
     before = s["score"]
     s["score"] = [0]*len(before)
     for owner,base,_ in s["sites"]:
@@ -975,6 +1046,9 @@ def refresh_scores(s,city):
         if (type(s["score"]) != "list" or len(s["score"]) != len(board) or s["score"][0] != 0 or
             any([type(n) != "int" or n < board[p] or (n and not board[p]) for p,n in enumerate(s["score"])])):
             fail("invalid progress score")
+    refresh_routes(s,previous_routes)
+    if "route" in s and s["route"]["holder"]:
+        s["score"][s["route"]["holder"]] += ROUTE_POINTS
 
 def finish_move(s,city,ended,goal):
     if type(s["goal"]) != "int" or s["goal"] != goal:
@@ -1098,7 +1172,7 @@ def after_roll(s,white,extras,city):
         if "terrain" in s:
             produce(s,extras,city)
 
-def advance_progress(s,extras,city,goal):
+def advance_progress(s,extras,city,goal,previous_routes):
     if s["die"]:
         city["reconcile"](s)
         for ext in extras:
@@ -1106,7 +1180,7 @@ def advance_progress(s,extras,city,goal):
                 ext["reconcile"](s)
     # Reveal points and board changes now. Wait for every queued decision
     # before adjudicating victory or paying production.
-    refresh_scores(s,city)
+    refresh_scores(s,city,previous_routes)
     if s["progressPhase"]:
         return
     if s["p"] != s["progressActor"]:
@@ -1207,6 +1281,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         not (s.get("progressPhase") and op == "step")):
         fail("invalid command")
     before_turn = s["turn"]
+    tracks_route = (op == "step" or (op == "roll" and progress)) and not s.get("opening",0) and not s.get("discard",0)
+    previous_routes = route_networks(s) if tracks_route else None
     if rules:
         s["ruleEvents"] = []
     if s.get("progressPhase"):
@@ -1214,7 +1290,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             fail("progress response required")
         if progress:
             progress_step(s,arg,city)
-            advance_progress(s,extras,city,goal)
+            advance_progress(s,extras,city,goal,previous_routes)
         else:
             robber_step(s,arg)
     elif s.get("discard",0):
@@ -1239,7 +1315,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             fail("pre-roll choice required")
         if progress:
             progress_step(s,arg,city)
-            advance_progress(s,extras,city,goal)
+            advance_progress(s,extras,city,goal,previous_routes)
         else:
             decide_before(s,arg)
     elif op == "roll" and not s["die"]:
@@ -1249,7 +1325,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             s["market"]["closed"] = closed_ports(s,rules)
             note_rules(s)
         if progress:
-            advance_progress(s,extras,city,goal)
+            advance_progress(s,extras,city,goal,previous_routes)
         else:
             after_roll(s,white,extras,city)
     elif op == "step" and s["die"]:
@@ -1259,12 +1335,12 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         m = moves[arg]
         if progress and m[0] == "progress-play":
             progress_step(s,arg,city)
-            advance_progress(s,extras,city,goal)
+            advance_progress(s,extras,city,goal,previous_routes)
         elif progress and m[0] == "wait":
             s["progressEnd"] = True
-            advance_progress(s,extras,city,goal)
+            advance_progress(s,extras,city,goal,previous_routes)
         else:
-            apply_move(s,m,resolve,extras,city,goal)
+            apply_move(s,m,resolve,extras,city,goal,previous_routes)
     else:
         fail("wrong phase")
     if "market" in s:
