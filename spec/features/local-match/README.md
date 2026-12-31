@@ -67,9 +67,57 @@ The nine ports replace the eight of the base island. In list order they lie on t
 
 Start player games and their replays with `[mode,combat,N,"place",goal,island]` on an empty board. For new Standard games append `"robber"` as the seventh argument. The expansion uses its own deck argument. The shorter forms may omit the island or both the island and goal. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of fifteen pieces. Rank offered sites by number of adjacent resource tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
 
-Start each player with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron. Placing either building or the first road grants no resources. Placing the second road immediately grants one additional resource from each productive tile adjacent to the second home, even for a city. Use the recorded `openingSite` before clearing it or handing over to another player. The desert counts toward neither the site ranking nor the grant. Its corners remain legal sites under the same spacing rule. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
+The [starting cards](#req-starting-cards) decide what a player holds before the first roll. Placing either building or the first road grants no resources. When the second home pays, placing the second road immediately grants one resource from each productive tile adjacent to that home, even for a city. Use the recorded `openingSite` before clearing it or handing over to another player. The desert counts toward neither the site ranking nor the grant. Its corners remain legal sites under the same spacing rule. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
 
 During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll.
+
+#### REQ: knight-places
+
+Recruit a knight outside only: at a corner without a building that an own road touches. Never recruit at a settlement, city or metropolis, in either preset, with or without Conquestor. A rival's piece closes the corner. An own knight closes it too, except with Conquestor, where several knights can share a corner outside. When no corner is free, offer no recruit until a new road reaches one.
+
+Knights inside a home depend on Conquestor:
+
+| | Without Conquestor | With Conquestor |
+| --- | --- | --- |
+| Knights in a home | None | Settlement 1, city 2, metropolis 3 |
+| Settling on a corner with own knights | After the knight has moved away | With one knight, which then stands inside. With more, after the others have left |
+
+A rival knight on a corner keeps everyone else from settling there. No rule removes a knight to make room. For example, Ann has a home, two roads and a knight at the far end of the second road. Without Conquestor she readies the knight, moves it to the corner between the roads in a later turn, and then builds the settlement. With Conquestor she can build at once, and the knight becomes its garrison.
+
+Conquestor's own rule limits [who can enter a home](https://github.com/sneat-games/hextlers-ext-conquestor/blob/main/spec/features/conquestor-attack/README.md#req-garrison).
+
+#### REQ: chase
+
+In a Cities game with progress decks a knight can chase the robber away. Offer `["chase", vertex, knight]` in the ordinary turn menu when all of these hold:
+
+- The robber stands on a tile, and the knight stands at one of that tile's corners. Before the first barbarian attack there is no robber to chase.
+- The knight stands outside. A knight inside a settlement, city or metropolis never chases.
+- The knight was ready when the roll resolved and still is. As for moving, a knight readied this turn has to wait for the next turn, and a knight that has moved is inactive.
+- With Conquestor the one maneuver of the turn is still free. Chasing uses it, and recruiting closes it. Without Conquestor every ready knight beside the robber can chase once.
+
+The action is free. The knight becomes inactive and stays on its corner. Then continue exactly like the robber on a seven: the same player chooses another tile and one opponent with a building there, and takes one random card. Nobody discards, and nothing is rolled or produced again. The turn goes on with the ordinary menu.
+
+For example, the robber blocks Ben's forest. His knight at a corner of the forest was ready before he rolled. Ben sends the robber to Ann's quarry, takes one of her cards and goes on building. The forest pays again on the next matching roll. With Conquestor, Ben cannot also attack in this turn.
+
+#### REQ: starting-cards
+
+The person who sets up a placed game chooses the starting cards with two independent settings:
+
+- **Cards from your second building.** Placing the second road grants one resource from each productive tile adjacent to the second home.
+- **1 of each resource.** Each player starts with one wood, one brick, one stone, one grain, one wool and, in Iron World, one iron.
+
+A start may name the choice in an eighth argument with exactly one field:
+
+| Eighth argument | Second building | 1 of each |
+| --- | --- | --- |
+| omitted | yes | yes |
+| `{"startingCards":"second"}` | yes | no |
+| `{"startingCards":"each"}` | no | yes |
+| `{"startingCards":"none"}` | no | no |
+
+Hosts offer `second` as the default for new games and always write it. An omitted argument means both, the only rule before Standard pack revision 23, so every recorded start replays unchanged. Both together have no other spelling. Reject every other value, and reject the argument when the seventh is missing.
+
+Apply the choice after the setup of Farm and Iron World. They add their first brick and iron only under **1 of each**. Without it every hand starts empty, including iron. Record a named choice in `startingCards` and leave the field out when the argument is omitted. The choice changes hands only. It does not change menus, prices, terrain, decks or the first seat, and it never grants a commodity.
 
 #### REQ: spacing
 
@@ -79,7 +127,7 @@ New habitations require an empty building site at least two edges from every exi
 
 After placement, cycle through the surviving seats. Each seat in a placed game has fifteen road pieces in total, including both opening roads. Each lost road continues to count against the limit. The older fixed fixtures retain their supply of twelve. Except on seven, a turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
-Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
+Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit [outside](#req-knight-places), at a free corner on an own road. Promote individually to three. Without combat allow one per corner. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
 
 #### REQ: longest-route
 
@@ -177,7 +225,9 @@ On rotation use only the seat’s public card count to decide whether to start a
 
 Without Conquestor, in a Cities game with progress decks, each knight active when the roll resolves may move once along a chain of owned roads. Friendly homes and knights permit passage. Opposing pieces stop the route. Stop only at an empty intersection, retaining the ID and rank, and deactivate. Spending grain to ready a knight cannot grant another move this turn.
 
-With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
+Without Conquestor this is the only ordinary way to move, so a knight never enters a home.
+
+With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture, defeat and [chasing the robber](#req-chase). Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
 #### REQ: dice
 
@@ -296,7 +346,11 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 ### AC: placement
 
-**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. The starting bank stays unchanged through the second home. Placing the second road adds exactly one resource per productive tile touching that home. Compare grants at all 54 sites with and without Iron World. On the centre layout at site 18 grant two brick and, only in Iron World, one iron. Each seat starts regular play with its chosen two homes, their chosen roads and thirteen spare road pieces. Refuse a sixteenth road even when funded. Never refund a lost piece. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
+**Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. With no named choice of starting cards, the starting bank stays unchanged through the second home. Placing the second road adds exactly one resource per productive tile touching that home. Compare grants at all 54 sites with and without Iron World. On the centre layout at site 18 grant two brick and, only in Iron World, one iron. Each seat starts regular play with its chosen two homes, their chosen roads and thirteen spare road pieces. Refuse a sixteenth road even when funded. Never refund a lost piece. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
+
+### AC: starting-cards
+
+**Given** the four choices with and without Iron World, **when** placing a first or a second home at each of the 54 sites, **then** Lean and Starlark agree on the starting hand and on the cards granted by its road. Prove that a start without a choice keeps the earlier rule, that the hand is empty without **1 of each**, that no card arrives before the second road and that none arrives when the second home does not pay. **Given** Standard with the robber, Standard with development cards and the expansion with decks, each with Farm and Iron World on and off, **when** placing all homes and roads, **then** the choice changes nothing but the hands and the `startingCards` field. Reject unknown, mistyped, missing and surplus fields and a ninth argument.
 
 ### AC: spacing
 
@@ -353,6 +407,14 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: timber
 
 **Given** two seats with equal public card counts but different private wood, **when** each starts a turn, **then** their window durations agree. Verify keeping a card across turns, playing it only under the wood threshold, and denying premature rolls.
+
+### AC: knight-places
+
+**Given** a home at each level, a trail of own roads and zero through three knights at its end, **when** offering recruits and settlements with and without Conquestor, **then** Lean and Starlark agree. No home ever accepts a recruit. Without Conquestor one own knight blocks the settlement until it moves away. With Conquestor one knight does not block it and two do. A rival knight blocks both actions. A knight passes an own home and cannot stop there. With no free corner on an own road there is no recruit.
+
+### AC: chase
+
+**Given** every combination of a home, a neighbouring robber, readiness before the roll and readiness now, **when** offering the chase, **then** Lean and Starlark agree on 16 cases and only one permits it. **When** a knight chases, **then** it is inactive, the phase is the robber's choice of a seven, and the hand, turn and dice are unchanged. A knight in a city, one readied this turn, a rival's knight and one beside another tile get no offer, and neither does anyone while the robber waits off the board. With Conquestor a chase uses up the maneuver, and an earlier maneuver or a recruit removes the offer.
 
 ### AC: maneuver
 

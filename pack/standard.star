@@ -184,6 +184,25 @@ def placed_prices():
     prices["promote"] = [0,1,0,0,0,1]
     return prices
 
+# specscore:implements feature/local-match#req:starting-cards
+# A start without a choice deals both, one of each resource and the cards of
+# the second home. Games recorded before the choice existed replay that way.
+STARTING_CARDS = ("second","each","none")
+
+def starting_cards(option):
+    if type(option) != "dict" or option.keys() != ["startingCards"] or option["startingCards"] not in STARTING_CARDS:
+        fail("bad starting cards")
+    return option["startingCards"]
+
+def second_home_pays(s):
+    return s.get("startingCards","second") == "second"
+
+def deal_starting_cards(s,choice):
+    s["startingCards"] = choice
+    # Farm and Iron World have already added their own first card.
+    if choice != "each":
+        s["bank"] = [[]]+[[0]*RESOURCES for _ in s["score"][1:]]
+
 # specscore:implements feature/local-match#req:placement
 def base_terrain(placed=False):
     if placed:
@@ -286,7 +305,7 @@ def decide_before(s,index):
     s["before"], s["menu"] = False,[]
 
 # specscore:implements feature/local-match#req:maneuver
-MANEUVERS = ("move","attack","capture","defeat")
+MANEUVERS = ("move","attack","capture","defeat","chase")
 
 def maneuver_allowed(kind,maneuvered,recruited):
     return kind not in MANEUVERS or (not maneuvered and not recruited)
@@ -346,7 +365,7 @@ def place(s,m):
             s["route"]["lengths"][p] = route_length(s["roads"],s["sites"],p)
             for i,tile in enumerate(s["tiles"]):
                 resource = s["terrain"][i][0]
-                if resource >= 0 and s["openingSite"] in tile:
+                if resource >= 0 and s["openingSite"] in tile and second_home_pays(s):
                     s["bank"][p][resource] += 1
         else:
             s["route"]["lengths"][p] = 1
@@ -365,6 +384,15 @@ def place(s,m):
         s["p"] = pair+1 if pair < n else 2*n-pair
         s["menu"] = placement_menu(s)
 
+# specscore:implements feature/local-match#req:knight-places
+# Knights stand at corners. Only Conquestor lets one share a corner or a home.
+def can_recruit(combat, home, reached, knights):
+    return not home and reached and (combat or not knights)
+
+# The new settlement takes in one knight with Conquestor and none without.
+def can_settle_over(combat, knights):
+    return knights <= int(combat)
+
 def candidates(s, ask, campaign):
     p, sites = s["p"], s["sites"]
     blocked = blocked_sites(s)
@@ -382,6 +410,7 @@ def candidates(s, ask, campaign):
             ends[a] = True
             ends[b] = True
     extend = [False] * n
+    combat = s["combat"] == "on"
     for i in range(n):
         site = sites[i]
         owner = site[0]
@@ -390,13 +419,13 @@ def candidates(s, ask, campaign):
         extend[i] = True
         base = site[1]
         army = site[2]
-        if not base and ends[i] and i not in blocked:
+        if not base and ends[i] and i not in blocked and can_settle_over(combat,len(army)):
             out.append(["settle",i])
         if base == 1 and ask("develop","settlement","city","own"):
             out.append(["city",i])
         if base == 2 and ask("develop","city","metropolis","own"):
             out.append(["metropolis",i])
-        if (base or ends[i]) and (not army or s["combat"] == "on") and ask("develop","vacant","1","own"):
+        if can_recruit(combat,base,ends[i],len(army)) and ask("develop","vacant","1","own"):
             out.append(["recruit",i])
         for kid,rank in army:
             if rank < 3 and ask("develop",str(rank),str(rank+1),"own"):
@@ -917,6 +946,27 @@ def knight_routes(s):
                     moves.extend([["move",src,dst,kid] for kid in ready])
     return moves
 
+# specscore:implements feature/local-match#req:chase
+# Only a knight outside that was ready before the roll can chase.
+def can_chase(home, beside, rested, ready):
+    return not home and beside and rested and ready
+
+def robber_chases(s):
+    if not s.get("robberOnline") or s["robber"] < 0 or not s.get("mobile"):
+        return []
+    active, sites = s["progress"]["active"], s["sites"]
+    beside = s["tiles"][s["robber"]]
+    return [["chase",v,kid] for v in sorted(beside) if sites[v][0] == s["p"] for kid,_ in sites[v][2]
+            if can_chase(sites[v][1],True,str(kid) in s["mobile"],active.get(str(kid),False))]
+
+# The rest is the robber of a seven: another tile, then one card.
+def chase_robber(s, m, city):
+    s["progress"]["active"].pop(str(m[2]))
+    s["mobile"].pop(str(m[2]))
+    if s["combat"] == "on":
+        s["maneuvered"] = True
+    city["progress"](s,"seven",None)
+
 def menu(s, ask, campaign, extras, city=None):
     if s.get("discard",0):
         return discard_menu(wallet(s,s["p"]))
@@ -926,7 +976,7 @@ def menu(s, ask, campaign, extras, city=None):
         options.extend(ext["offers"](s))
     if any([m[0] == "improve" for m in options]):
         fail("improvement outside city offers")
-    if any([m[0] in ("wall","discard","activate") or m[0].startswith("progress-") for m in options]):
+    if any([m[0] in ("wall","discard","activate","chase") or m[0].startswith("progress-") for m in options]):
         fail("reserved offer")
     if any([m[0] == "trade" for m in options]):
         fail("trades require market commands")
@@ -947,6 +997,8 @@ def menu(s, ask, campaign, extras, city=None):
             options.append(m)
     routes = knight_routes(s)
     options.extend(routes)
+    if city != None:
+        options.extend(robber_chases(s))
     moves = []
     farm = "on" if s.get("farm",False) else "off"
     for m in options:
@@ -958,6 +1010,10 @@ def menu(s, ask, campaign, extras, city=None):
             fail("invalid permit")
         if m[0] in ("improve","wall","activate"):
             if all(permits):
+                moves.append(m)
+            continue
+        if m[0] == "chase":
+            if all(permits) and maneuver_allowed(m[0],s["maneuvered"],s["recruited"] and s["combat"] == "on"):
                 moves.append(m)
             continue
         if m[0] == "move" and s["combat"] == "off":
@@ -1313,7 +1369,7 @@ def after_production_discard(s,city):
         s["menu"] = robber_menu(s)
 
 def after_roll(s,white,extras,city):
-    if "progressActor" in s and s["combat"] == "off":
+    if "progressActor" in s:
         s["mobile"] = dict(s["progress"]["active"])
     p = s["p"]
     if s["die"] == 7:
@@ -1372,7 +1428,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
     if op == "start" and s == None:
-        if type(arg) != "list" or len(arg) not in (2,3,4,5,6,7) or (len(arg) >= 4 and arg[3] != "place"):
+        if type(arg) != "list" or len(arg) not in (2,3,4,5,6,7,8) or (len(arg) >= 4 and arg[3] != "place"):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
@@ -1392,11 +1448,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             s["goal"] = target
         race = s.get("untilWon")
         goal = s["goal"]
-        development = len(arg) == 7 and type(arg[6]) == "dict" and arg[6].keys() == ["development"]
-        robber = development or (len(arg) == 7 and arg[6] == "robber")
+        development = len(arg) >= 7 and type(arg[6]) == "dict" and arg[6].keys() == ["development"]
+        robber = development or (len(arg) >= 7 and arg[6] == "robber")
         if robber and s["mode"] != "standard":
             fail("robber profile requires Standard")
-        progress = len(arg) == 7 and not robber
+        progress = len(arg) >= 7 and not robber
         if progress and s["mode"] != "expansion":
             fail("progress requires placed expansion")
         if placing:
@@ -1405,6 +1461,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             begin_placement(s)
         if extras or "opening" in s:
             configure(s,extras,ids)
+        if len(arg) == 8:
+            deal_starting_cards(s,starting_cards(arg[7]))
         if placing:
             ports = dealt_island(s,arg[5]) if dealt else None
             if not dealt:
@@ -1510,6 +1568,9 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             development_play(s,m,ask,campaign,extras,previous_routes)
         elif progress and m[0] == "progress-play":
             progress_step(s,arg,city)
+            advance_progress(s,extras,city,goal,previous_routes)
+        elif m[0] == "chase":
+            chase_robber(s,m,city)
             advance_progress(s,extras,city,goal,previous_routes)
         elif progress and m[0] == "wait":
             s["progressEnd"] = True

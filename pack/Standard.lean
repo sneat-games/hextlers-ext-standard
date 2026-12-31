@@ -295,6 +295,56 @@ theorem openingBeforeSecondRoad (roads : Nat) (adjacent : List Nat) (h : roads <
   simp [openingGrant, different]
   rfl
 
+-- specscore:formalizes feature/local-match#req:starting-cards
+namespace StartingCards
+-- `both` is a start without a choice. It has no name in a start or a state.
+inductive Choice where | both | second | each | nothing
+
+def label : Choice → String
+  | .both => "both" | .second => "second" | .each => "each" | .nothing => "none"
+
+def eachResource : Choice → Bool
+  | .both | .each => true
+  | .second | .nothing => false
+
+def secondHome : Choice → Bool
+  | .both | .second => true
+  | .each | .nothing => false
+
+def empty : List Nat := [0,0,0,0,0,0]
+
+def hand (choice : Choice) (iron : Bool) : List Nat :=
+  if eachResource choice then Supplies.starter iron else empty
+
+def grant (choice : Choice) (roads : Nat) (adjacent : List Nat) : List Nat :=
+  if secondHome choice then openingGrant roads adjacent else empty
+
+theorem recordedStartsUnchanged (iron : Bool) (roads : Nat) (adjacent : List Nat) :
+    hand .both iron = Supplies.starter iron ∧ grant .both roads adjacent = openingGrant roads adjacent :=
+  ⟨rfl, rfl⟩
+
+theorem emptyHand (choice : Choice) (iron : Bool) (h : eachResource choice = false) :
+    hand choice iron = empty := by
+  simp [hand, h]
+
+theorem nothingBeforeSecondRoad (choice : Choice) (roads : Nat) (adjacent : List Nat) (h : roads < 2) :
+    grant choice roads adjacent = empty := by
+  simp only [grant, openingBeforeSecondRoad roads adjacent h, empty, ite_self]
+
+theorem noSecondHomeCards (choice : Choice) (roads : Nat) (adjacent : List Nat)
+    (h : secondHome choice = false) : grant choice roads adjacent = empty := by
+  simp [grant, h]
+
+def showChoices : IO Unit := do
+  for choice in [Choice.both,.second,.each,.nothing] do
+    for iron in [false,true] do
+      let resources := (List.range 19).map (Supplies.field iron)
+      IO.println s!"{label choice} {hand choice iron}"
+      for v in [:vertices.length] do
+        let adjacent := openingResources resources v
+        IO.println s!"{grant choice 1 adjacent} {grant choice 2 adjacent}"
+end StartingCards
+
 def showPlacement : IO Unit := do
   for iron in [false,true] do
     let resources := (List.range 19).map (Supplies.field iron)
@@ -409,13 +459,60 @@ theorem mustReachEmptySite (a e linked emptySite : Bool)
 
 def canAct (kind : String) (moved recruited : Bool) : Bool :=
   match kind with
-  | "move" | "attack" | "capture" | "defeat" => !(moved || recruited)
+  | "move" | "attack" | "capture" | "defeat" | "chase" => !(moved || recruited)
   | _ => true
 
 theorem cannotMoveThenAttack (recruited : Bool) :
     canAct "attack" true recruited = false := by cases recruited <;> decide
 
 theorem positiveSerial (n : Nat) : n + 1 > n ∧ n + 1 ≠ 0 := by omega
+
+-- specscore:formalizes feature/local-match#req:knight-places
+def canRecruit (combat home reached : Bool) (knights : Nat) : Bool :=
+  !home && reached && (combat || knights == 0)
+
+def canSettleOver (combat : Bool) (knights : Nat) : Bool :=
+  knights ≤ (if combat then 1 else 0)
+
+theorem neverRecruitAtHome (combat reached : Bool) (knights : Nat) :
+    canRecruit combat true reached knights = false := by simp [canRecruit]
+
+-- Without Conquestor neither a recruit nor a new home puts a knight inside.
+theorem homesStayEmpty (knights : Nat) (h : canSettleOver false knights = true) :
+    knights = 0 := by
+  simp [canSettleOver] at h
+  exact h
+
+theorem settlementFits (combat : Bool) (knights : Nat)
+    (h : canSettleOver combat knights = true) : knights ≤ 1 := by
+  cases combat <;> simp [canSettleOver] at h <;> omega
+
+def showPlaces : IO Unit := do
+  for combat in [false,true] do
+    for knights in [:4] do
+      IO.println (canSettleOver combat knights)
+      for home in [false,true] do
+        for reached in [false,true] do
+          IO.println (canRecruit combat home reached knights)
+
+-- specscore:formalizes feature/local-match#req:chase
+def canChase (home beside rested ready : Bool) : Bool := !home && beside && rested && ready
+
+theorem neverChaseFromHome (beside rested ready : Bool) :
+    canChase true beside rested ready = false := by simp [canChase]
+
+theorem noChaseAfterReadying (home beside ready : Bool) :
+    canChase home beside false ready = false := by simp [canChase]
+
+theorem chaseSpendsKnight (home beside rested : Bool) :
+    canChase home beside rested false = false := by simp [canChase]
+
+def showChases : IO Unit := do
+  for home in [false,true] do
+    for beside in [false,true] do
+      for rested in [false,true] do
+        for ready in [false,true] do
+          IO.println (canChase home beside rested ready)
 
 def showTurns : IO Unit := do
   let flags := [false,true]
@@ -426,7 +523,7 @@ def showTurns : IO Unit := do
       let (kept,banked) := useTimber count wood false
       let (spent,updated) := useTimber count wood true
       IO.println [time,if canPlay then 1 else 0,kept,banked,spent,updated]
-  for kind in ["move","attack","capture","defeat","remove","recruit","wait"] do
+  for kind in ["move","attack","capture","defeat","chase","remove","recruit","wait"] do
     for moved in flags do
       for recruited in flags do
         IO.println (canAct kind moved recruited)
@@ -1178,12 +1275,18 @@ def main (args : List String) : IO Unit := do
     return ← Supplies.showSupplies
   if args == ["dice"] then
     return ← Dice.showRolls
+  if args == ["chase"] then
+    return ← showChases
+  if args == ["knight-places"] then
+    return ← showPlaces
   if args == ["turns"] then
     return ← showTurns
   if args == ["city"] then
     return ← showCity
   if args == ["placement"] then
     return ← showPlacement
+  if args == ["starting-cards"] then
+    return ← StartingCards.showChoices
   if args == ["roster"] then
     return ← showRoster
   if args == ["production"] then

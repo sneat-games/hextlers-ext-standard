@@ -117,11 +117,11 @@ def build(s,ext,iron):
         # A recruit and a promotion use no wood. Only recruitment spends iron.
         s["bank"][1] = [0,2,0,int(iron),0,2]
         s["menu"] = menu(s,yes,None,ext,city)
-        do(s,ext,["recruit",22])
+        do(s,ext,["recruit",17])
         if s["bank"][1] != [0,1,0,0,0,1]:
             fail("wrong knight recruitment price")
-        do(s,ext,["promote",22,1])
-        if s["bank"][1] != [0]*6 or s["sites"][22][2] != [[1,2]]:
+        do(s,ext,["promote",17,1])
+        if s["bank"][1] != [0]*6 or s["sites"][17][2] != [[1,2]]:
             fail("wrong promotion price")
     # Two opening roads and one regular road have been used.
     s["bank"][1] = [14,0,14,0,0,0]
