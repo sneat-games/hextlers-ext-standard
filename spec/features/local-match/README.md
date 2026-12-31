@@ -86,6 +86,19 @@ A rival knight on a corner keeps everyone else from settling there. No rule remo
 
 Conquestor's own rule limits [who can enter a home](https://github.com/sneat-games/hextlers-ext-conquestor/blob/main/spec/features/conquestor-attack/README.md#req-garrison).
 
+#### REQ: chase
+
+In a Cities game with progress decks a knight can chase the robber away. Offer `["chase", vertex, knight]` in the ordinary turn menu when all of these hold:
+
+- The robber stands on a tile, and the knight stands at one of that tile's corners. Before the first barbarian attack there is no robber to chase.
+- The knight stands outside. A knight inside a settlement, city or metropolis never chases.
+- The knight was ready when the roll resolved and still is. As for moving, a knight readied this turn has to wait for the next turn, and a knight that has moved is inactive.
+- With Conquestor the one maneuver of the turn is still free. Chasing uses it, and recruiting closes it. Without Conquestor every ready knight beside the robber can chase once.
+
+The action is free. The knight becomes inactive and stays on its corner. Then continue exactly like the robber on a seven: the same player chooses another tile and one opponent with a building there, and takes one random card. Nobody discards, and nothing is rolled or produced again. The turn goes on with the ordinary menu.
+
+For example, the robber blocks Ben's forest. His knight at a corner of the forest was ready before he rolled. Ben sends the robber to Ann's quarry, takes one of her cards and goes on building. The forest pays again on the next matching roll. With Conquestor, Ben cannot also attack in this turn.
+
 #### REQ: starting-cards
 
 The person who sets up a placed game chooses the starting cards with two independent settings:
@@ -214,7 +227,7 @@ Without Conquestor, in a Cities game with progress decks, each knight active whe
 
 Without Conquestor this is the only ordinary way to move, so a knight never enters a home.
 
-With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
+With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture, defeat and [chasing the robber](#req-chase). Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
 #### REQ: dice
 
@@ -398,6 +411,10 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: knight-places
 
 **Given** a home at each level, a trail of own roads and zero through three knights at its end, **when** offering recruits and settlements with and without Conquestor, **then** Lean and Starlark agree. No home ever accepts a recruit. Without Conquestor one own knight blocks the settlement until it moves away. With Conquestor one knight does not block it and two do. A rival knight blocks both actions. A knight passes an own home and cannot stop there. With no free corner on an own road there is no recruit.
+
+### AC: chase
+
+**Given** every combination of a home, a neighbouring robber, readiness before the roll and readiness now, **when** offering the chase, **then** Lean and Starlark agree on 16 cases and only one permits it. **When** a knight chases, **then** it is inactive, the phase is the robber's choice of a seven, and the hand, turn and dice are unchanged. A knight in a city, one readied this turn, a rival's knight and one beside another tile get no offer, and neither does anyone while the robber waits off the board. With Conquestor a chase uses up the maneuver, and an earlier maneuver or a recruit removes the offer.
 
 ### AC: maneuver
 

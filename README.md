@@ -38,6 +38,8 @@ Conquestor allows one maneuver per turn across movement, attack, capture and def
 
 ## Rolling a seven
 
+In Cities & Knights a ready knight outside can [chase the robber](spec/features/local-match/README.md#req-chase) from a tile that it touches. It becomes inactive, and the robber moves as on a seven, with one stolen card. With Conquestor this is the one maneuver of the turn.
+
 In Iron World, the iron mountain produces first unless blocked. A settlement gets one iron. A city or metropolis gets two, and a linked farm adds one more for its owner. In Cities & Knights the event die resolves before this payment. There is no separate harvest for the roller. Without Iron World, no tile produces on seven.
 
 Count all resources, including newly earned iron, plus commodities. Leave out progress cards. A hand of seven is safe. Each city wall raises that player's limit by two. With one wall you can keep nine cards. With ten cards you discard five. With eleven you still discard five.

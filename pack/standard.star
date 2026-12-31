@@ -305,7 +305,7 @@ def decide_before(s,index):
     s["before"], s["menu"] = False,[]
 
 # specscore:implements feature/local-match#req:maneuver
-MANEUVERS = ("move","attack","capture","defeat")
+MANEUVERS = ("move","attack","capture","defeat","chase")
 
 def maneuver_allowed(kind,maneuvered,recruited):
     return kind not in MANEUVERS or (not maneuvered and not recruited)
@@ -946,6 +946,27 @@ def knight_routes(s):
                     moves.extend([["move",src,dst,kid] for kid in ready])
     return moves
 
+# specscore:implements feature/local-match#req:chase
+# Only a knight outside that was ready before the roll can chase.
+def can_chase(home, beside, rested, ready):
+    return not home and beside and rested and ready
+
+def robber_chases(s):
+    if not s.get("robberOnline") or s["robber"] < 0 or not s.get("mobile"):
+        return []
+    active, sites = s["progress"]["active"], s["sites"]
+    beside = s["tiles"][s["robber"]]
+    return [["chase",v,kid] for v in sorted(beside) if sites[v][0] == s["p"] for kid,_ in sites[v][2]
+            if can_chase(sites[v][1],True,str(kid) in s["mobile"],active.get(str(kid),False))]
+
+# The rest is the robber of a seven: another tile, then one card.
+def chase_robber(s, m, city):
+    s["progress"]["active"].pop(str(m[2]))
+    s["mobile"].pop(str(m[2]))
+    if s["combat"] == "on":
+        s["maneuvered"] = True
+    city["progress"](s,"seven",None)
+
 def menu(s, ask, campaign, extras, city=None):
     if s.get("discard",0):
         return discard_menu(wallet(s,s["p"]))
@@ -955,7 +976,7 @@ def menu(s, ask, campaign, extras, city=None):
         options.extend(ext["offers"](s))
     if any([m[0] == "improve" for m in options]):
         fail("improvement outside city offers")
-    if any([m[0] in ("wall","discard","activate") or m[0].startswith("progress-") for m in options]):
+    if any([m[0] in ("wall","discard","activate","chase") or m[0].startswith("progress-") for m in options]):
         fail("reserved offer")
     if any([m[0] == "trade" for m in options]):
         fail("trades require market commands")
@@ -976,6 +997,8 @@ def menu(s, ask, campaign, extras, city=None):
             options.append(m)
     routes = knight_routes(s)
     options.extend(routes)
+    if city != None:
+        options.extend(robber_chases(s))
     moves = []
     farm = "on" if s.get("farm",False) else "off"
     for m in options:
@@ -987,6 +1010,10 @@ def menu(s, ask, campaign, extras, city=None):
             fail("invalid permit")
         if m[0] in ("improve","wall","activate"):
             if all(permits):
+                moves.append(m)
+            continue
+        if m[0] == "chase":
+            if all(permits) and maneuver_allowed(m[0],s["maneuvered"],s["recruited"] and s["combat"] == "on"):
                 moves.append(m)
             continue
         if m[0] == "move" and s["combat"] == "off":
@@ -1342,7 +1369,7 @@ def after_production_discard(s,city):
         s["menu"] = robber_menu(s)
 
 def after_roll(s,white,extras,city):
-    if "progressActor" in s and s["combat"] == "off":
+    if "progressActor" in s:
         s["mobile"] = dict(s["progress"]["active"])
     p = s["p"]
     if s["die"] == 7:
@@ -1541,6 +1568,9 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             development_play(s,m,ask,campaign,extras,previous_routes)
         elif progress and m[0] == "progress-play":
             progress_step(s,arg,city)
+            advance_progress(s,extras,city,goal,previous_routes)
+        elif m[0] == "chase":
+            chase_robber(s,m,city)
             advance_progress(s,extras,city,goal,previous_routes)
         elif progress and m[0] == "wait":
             s["progressEnd"] = True
