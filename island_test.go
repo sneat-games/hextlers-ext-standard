@@ -125,13 +125,16 @@ func TestRejectInvalidIsland(t *testing.T) {
 	}
 }
 
-const dealtFixture = islandFixture + `
+const dealtBoards = `
 BOARDS = [
     ([5,1,2,4,0,4,0,0,5,2,1,5,4,1,4,2,0,5,-1],[4,6,3,10,11,4,9,8,12,5,11,6,9,10,3,5,2,8,0],[-1,-1,4,-1,1,0,-1,2,5]),
     ([2,2,0,1,2,4,0,1,-1,4,4,0,1,5,4,0,5,5,5],[8,10,6,12,11,9,4,2,0,5,11,3,9,3,4,10,8,5,6],[-1,1,4,0,-1,-1,-1,5,2]),
     ([4,4,4,1,2,0,0,1,5,1,5,2,-1,0,2,4,0,5,5],[11,12,9,4,6,5,10,8,3,11,4,8,0,10,9,3,5,2,6],[-1,0,2,-1,1,-1,5,-1,4]),
 ]
+`
 
+const dealtFixture = islandFixture + `
+` + dealtBoards + `
 def choice(fields,labels,kinds):
     return ["dealt",[[k,labels[i]] for i,k in enumerate(fields)],kinds]
 

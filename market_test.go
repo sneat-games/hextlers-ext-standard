@@ -26,8 +26,8 @@ func marketCases(t *testing.T) []string {
 	}
 	lean("-o", filepath.Join(dir, "Standard.olean"), "pack/Standard.lean")
 	rows := lean("MarketCases.lean")
-	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling inviteCeiling expiry closedRates")
-	if len(rows) != len(names)+2197 {
+	names := strings.Fields("priority fewerCards conservation stale once noOffer noAssent usedPartner offerCeiling inviteCeiling expiry closedRates noDealLimit noProposalBefore")
+	if len(rows) != len(names)+2197+135 {
 		t.Fatalf("got %d lines", len(rows))
 	}
 	for i, n := range names {
@@ -89,16 +89,42 @@ def market_start(homes):
     return s
 def submit(s,arg):
     return play(s,"market",arg,yes,None,None,extras(True,True),provider())
+def ordinary_move(s,rotate):
+    # Homes away from the ports keep everyone in the game.
+    for v,p in [(22,1),(31,2),(39,3)]:
+        s["sites"][v] = [p,1,[]]
+    s["bank"][1][2],s["bank"][1][4] = 9,9
+    s["stock"],s["roads"] = [0,1,0,0],[[22,28,1]] if [22,28] in s["edges"] else [[17,22,1]]
+    ext = extras(True,True)
+    s["menu"] = menu(s,yes,None,ext,provider())
+    kind = "wait" if rotate else "road"
+    index = [i for i,m in enumerate(s["menu"]) if m[0] == kind][0]
+    play(s,"step",index,yes,None,None,ext,provider())
 def snapshot(s):
     m = s["market"]
-    return [m["rev"],m["sent"],m["used"],m["offer"],[[]]+[wallet(s,p) for p in [1,2,3]]]
+    return [m["rev"],m["sent"],m["used"],m["offer"],[[]]+[wallet(s,p) for p in [1,2,3]]]+([m["proposed"]] if classic(s) else [])
+def hands_of(s):
+    return [[]]+[wallet(s,p)[:] for p in [1,2,3]]
+def restore_hands(s,hands):
+    # The price of the move is not part of this comparison.
+    for p in [1,2,3]:
+        hold(s,p,hands[p][:])
+def classic_start(hands):
+    s = market_start([])
+    s["classic"] = True
+    s["market"] = new_market(s)
+    s["market"]["rev"] = 13
+    for p in [1,2,3]:
+        hold(s,p,hands[p][:])
+    return s
 `
 
 // specscore:verifies feature/local-match#ac:ports
 // specscore:verifies feature/local-match#ac:market
+// specscore:verifies feature/local-match#ac:proposals
 func TestMarketModel(t *testing.T) {
 	thread := &starlark.Thread{Name: "market"}
-	thread.SetMaxExecutionSteps(4000000)
+	thread.SetMaxExecutionSteps(8000000)
 	mod, err := starlark.ExecFileOptions(&syntax.FileOptions{}, thread, "pack/standard.star", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -146,6 +172,14 @@ func TestMarketModel(t *testing.T) {
 			s = invoke(f["market_start"], row.Index(1))
 			same(market("rates"), row.Index(2))
 			same(invoke(f["snapshot"], s), row.Index(3))
+		case starlark.String("classic"):
+			s = invoke(f["classic_start"], row.Index(1))
+			same(invoke(f["snapshot"], s), row.Index(2))
+		case starlark.String("ordinary"):
+			hands := invoke(f["hands_of"], s)
+			invoke(f["ordinary_move"], s, row.Index(1))
+			invoke(f["restore_hands"], s, hands)
+			same(invoke(f["snapshot"], s), row.Index(2))
 		case starlark.String("trade"):
 			_, err := starlark.Call(thread, f["submit"], starlark.Tuple{s, row.Index(1)}, nil)
 			if (err == nil) != bool(row.Index(2).Truth()) {

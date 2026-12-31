@@ -947,7 +947,7 @@ def model_rows():
             keep = observed(cards,wood,False)
             spend = observed(cards,wood,True)
             out.append(str(keep+spend[2:]))
-    for kind in ["move","attack","capture","defeat","chase","remove","recruit","wait"]:
+    for kind in ["move","attack","capture","defeat","chase","displace","remove","recruit","wait"]:
         for moved in [False,True]:
             for recruited in [False,True]:
                 out.append("true" if maneuver_allowed(kind,moved,recruited) else "false")
@@ -1059,7 +1059,7 @@ play_card()
 maneuvers()
 finish()
 `
-	compareFixture(t, "turns", fixture, 1+8+32+108)
+	compareFixture(t, "turns", fixture, 1+8+36+108)
 }
 
 const turnHelpers = `

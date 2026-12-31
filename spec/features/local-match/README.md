@@ -40,7 +40,7 @@ Accept an integer N of two through four seats. A start without a seat count reta
 
 Standard defaults to 10 points. Cities & Knights (`expansion`) defaults to 13. Optional packs do not change these defaults. A host may supply an explicit integer from 4 through 30 inclusive as the fifth argument of a placement start, either directly or in the single field `{"untilWon": goal}`. Reject all other explicit values. The lower bound exceeds the largest opening score of three. High targets may be unreachable on a particular island because roads and building sites are finite.
 
-Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. New standalone games pass `{"untilWon": goal}` in place of the integer. Freeze this policy with the goal. After each action a sole leader at or above the target or the last surviving seat wins. Tied leaders continue playing. There is no turn limit. An unfinished game can be abandoned without declaring a winner. Legacy integer or omitted goals retain the turn 24 × N cutoff, highest living score and N + 1 draw marker for tied leaders at an ending. Zero means play continues.
+Resolve `goal` once before setup. Keep it through all moves, reject later edits by callbacks and offer no command to alter it. The host freezes the selected mode and target before play and uses the same profile and pinned rule revision for replays. New standalone games pass `{"untilWon": goal}` in place of the integer. Freeze this policy with the goal. After each action a sole leader at or above the target or the last surviving seat wins. Tied leaders continue playing. There is no turn limit. An unfinished game can be abandoned without declaring a winner. Legacy integer or omitted goals retain the turn 24 × N cutoff, highest living score and N + 1 draw marker for tied leaders at an ending. Zero means play continues. Classic games follow [their own rule](#req-turn-winner).
 
 #### REQ: island
 
@@ -63,13 +63,56 @@ Accept only the ordinary set of pieces. There are four wood, four grain, four wo
 
 The nine ports replace the eight of the base island. In list order they lie on the edges 16–21, 3–7, 1–4, 6–10, 20–26, 37–42, 49–53, 48–51 and 38–43. Endpoints are written in ascending order. No two ports share a site. Iron World turns the dealt desert into its mountain numbered seven, wherever it lies, and adds no iron port. Everything after the island choice is unchanged. Add no new match state fields.
 
+#### REQ: classic-island
+
+A classic game takes two more islands as its sixth argument. Reject both in every other game. The host commits its seed before it draws anything.
+
+`["shuffled", order, corner, coast]` is the ordinary choice for a random island. `order` is a shuffle of 0 to 18, and tile i receives piece `order[i]`. Piece 0 is the desert, 1 to 4 are wood, 5 to 7 stone, 8 to 10 brick, 11 to 14 grain and 15 to 18 wool. `corner` from 0 to 5 selects the corner tile 11, 2, 0, 7, 16 or 18. From there lay the numbers 5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3 and 11 counterclockwise around the outer ring, then around the inner ring and into the centre, and skip the desert. Equal numbers never touch, and neither do two of the red numbers 6 and 8. To honour a chosen place for the desert, the host exchanges piece 0 with the piece on that tile after the shuffle.
+
+`coast` is a shuffle of 0 to 5, the six pieces of the shore. Slot 0 begins at the upper left edge of tile 0. The slots run clockwise, and each covers five of the thirty shore edges. Counted from the start of its slot, a piece holds these ports. Moving a piece moves its ports with it.
+
+| Piece | Ports, as edge and kind |
+| --- | --- |
+| 0 | 0 general, 3 wool |
+| 1 | 2 general |
+| 2 | 0 general, 3 brick |
+| 3 | 2 wood |
+| 4 | 0 general, 3 grain |
+| 5 | 2 stone |
+
+`["intro", 0, -1]` is the introductory island. Standard and the expansion each have their own terrain, numbers and shore. `["intro", 1, -1]` also places two homes with one road each for every seat and is available in Standard only. The second home pays under the ordinary starting cards. That game has no placement: `opening` is zero, the menu is empty and the first seat may roll.
+
+Every other island choice of a classic game that is not dealt keeps its terrain and numbers, with the nine ports of the unshuffled shore. A dealt island keeps its own ports. Iron World turns the desert into its mountain and one general port into an [iron port](#req-iron-port).
+
+#### REQ: iron-port
+
+In a classic game with Iron World one of the four general ports trades iron at two for one. The coast keeps nine ports: three general ones, one for each of the five resources and one for iron. The host draws an integer from 0 to 3 with equal chances from its committed seed and names it as `ironPort` in the start options. It counts the general ports in the order of the port list, on every kind of island. Record it as `ironPort` in the state. The option is required with Iron World. Reject other values, and the option in a game without Iron World or without the classic rules. Those games keep their ports.
+
+#### REQ: first-player
+
+In a classic game any seat can start. The host names it as `first` in the start options, for example `"first":3`, an integer from 1 to the number of seats. By default the host draws the seat from its committed seed with equal chances, so that anyone can repeat the draw from the revealed seed. A person may instead choose their position in the turn order. The rules treat both alike.
+
+Record the public seat in `first`. The first pass of the placement starts with that seat and runs clockwise. The second pass runs back. The same seat takes the first turn. Without the option seat one starts and the field does not exist. Reject every other value, and the option in an earlier game.
+
+#### REQ: building
+
+After the setup a player extends their own network. A road needs a piece from the stock and an empty edge with an end that carries the network: a corner with an own home or knight, or an empty corner that an own road reaches. A rival's home or knight on that corner ends the network there. A settlement needs an empty corner that an own road reaches, no home on a neighbouring corner and, in a classic game, a settlement piece. No knight may stand there without Conquestor. A city replaces an own settlement in place.
+
+#### REQ: points
+
+Add up the points of a seat from every source: one for a settlement, two for a city, in a classic game four for a metropolis, two for Longest Route and in Standard two for Largest Army. The expansion adds one for each defence point, each revealed point card and the merchant. Hidden victory cards of Standard count as [described for the winner](#req-turn-winner). A seat without a home is out of the game and has no points.
+
+#### REQ: turn-winner
+
+In a classic game only the player on turn can win. They win at once when they have the goal or more, whatever the others have. Points that a player gains in another turn count when their own turn starts, before any card or roll. The final state then names the winner as the player on turn. When a roll in Cities & Knights gives the player on turn enough points, they win before anyone answers an open discard or reward. A retreat or a pillage comes first, because it can still change the points. In Standard the hidden points of the player on turn count, and hidden points of others do not end the game. Show all hidden points once the game is won. The last surviving seat wins in every turn. A classic game has no draw and no turn limit.
+
 #### REQ: placement
 
 Start player games and their replays with `[mode,combat,N,"place",goal,island]` on an empty board. For new Standard games append `"robber"` as the seventh argument. The expansion uses its own deck argument. The shorter forms may omit the island or both the island and goal. Take 4 × N free placement steps in pairs. In seat order 1 through N each player places a settlement and then one adjacent unused road. In reverse order N through 1 each player places a second settlement in Standard or a city in the expansion, then another adjacent unused road. Each opening road spends one of fifteen pieces. Rank offered sites by number of adjacent resource tiles, then access to iron, then access to brick, then ascending site ID. Any legal site is selectable. No resource is required, including for the starting city in Iron World.
 
 The [starting cards](#req-starting-cards) decide what a player holds before the first roll. Placing either building or the first road grants no resources. When the second home pays, placing the second road immediately grants one resource from each productive tile adjacent to that home, even for a city. Use the recorded `openingSite` before clearing it or handing over to another player. The desert counts toward neither the site ranking nor the grant. Its corners remain legal sites under the same spacing rule. This placement bonus is independent of the starting bank and later rolls. The fixed test fixtures skip placement and this bonus.
 
-During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll.
+During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll, or [the first player](#req-first-player) of a classic game.
 
 #### REQ: knight-places
 
@@ -82,7 +125,7 @@ Knights inside a home depend on Conquestor:
 | Knights in a home | None | Settlement 1, city 2, metropolis 3 |
 | Settling on a corner with own knights | After the knight has moved away | With one knight, which then stands inside. With more, after the others have left |
 
-A rival knight on a corner keeps everyone else from settling there. No rule removes a knight to make room. For example, Ann has a home, two roads and a knight at the far end of the second road. Without Conquestor she readies the knight, moves it to the corner between the roads in a later turn, and then builds the settlement. With Conquestor she can build at once, and the knight becomes its garrison.
+A rival knight on a corner keeps everyone else from settling there. Settling never removes a knight to make room. For example, Ann has a home, two roads and a knight at the far end of the second road. Without Conquestor she readies the knight, moves it to the corner between the roads in a later turn, and then builds the settlement. With Conquestor she can build at once, and the knight becomes its garrison.
 
 Conquestor's own rule limits [who can enter a home](https://github.com/sneat-games/hextlers-ext-conquestor/blob/main/spec/features/conquestor-attack/README.md#req-garrison).
 
@@ -98,6 +141,22 @@ In a Cities game with progress decks a knight can chase the robber away. Offer `
 The action is free. The knight becomes inactive and stays on its corner. Then continue exactly like the robber on a seven: the same player chooses another tile and one opponent with a building there, and takes one random card. Nobody discards, and nothing is rolled or produced again. The turn goes on with the ordinary menu.
 
 For example, the robber blocks Ben's forest. His knight at a corner of the forest was ready before he rolled. Ben sends the robber to Ann's quarry, takes one of her cards and goes on building. The forest pays again on the next matching roll. With Conquestor, Ben cannot also attack in this turn.
+
+#### REQ: displace
+
+In a [classic game](#req-classic) with progress decks a knight can take the corner of a weaker rival knight. Offer `["displace", from, to, knight]` in the ordinary turn menu when all of these hold:
+
+- The knight stands outside, was ready when the roll resolved and still is, as for [moving](#req-maneuver).
+- A chain of its owner's roads joins both corners. Free corners and own homes and knights lie on the way, never a rival piece.
+- On the target corner stands one rival knight of a strictly lower rank, ready or not. A knight of rank three always stays. Buildings cannot be displaced.
+
+The action is free. The attacker leaves its corner first, takes the target corner and becomes inactive. Then the owner of the displaced knight moves it as in the [Cities rule](https://github.com/sneat-games/hextlers-ext-cities-and-knights/blob/main/spec/features/cities-and-knights/README.md#req-displaced-knights). Standard passes `["displaced", [owner, corner, knight]]` to the city provider. Afterwards the turn goes on with the ordinary menu.
+
+Between the two moves one knight stands nowhere, so [Longest Route](#req-longest-route) is counted once, after the second move. This holds for a card that displaces a knight too.
+
+With Conquestor displacing uses the one maneuver of the turn like a move, and recruiting closes it. Its armies need a rule of their own: a knight inside a home and two or more knights on one corner cannot be displaced, and a knight inside a home does not displace. An attack stays the way to beat them. Without Conquestor every rested knight can act once.
+
+For example, Ann's ready knight of rank two walks along her roads to Ben's knight of rank one. Ben moves it two roads back along his own trail, still ready. If his roads lead to no free corner, the knight returns to his supply and he can recruit it again.
 
 #### REQ: starting-cards
 
@@ -115,9 +174,47 @@ A start may name the choice in an eighth argument with exactly one field:
 | `{"startingCards":"each"}` | no | yes |
 | `{"startingCards":"none"}` | no | no |
 
-Hosts offer `second` as the default for new games and always write it. An omitted argument means both, the only rule before Standard pack revision 23, so every recorded start replays unchanged. Both together have no other spelling. Reject every other value, and reject the argument when the seventh is missing.
+Hosts offer `second` as the default for new games and always write it. An omitted argument means both, the only rule before Standard pack revision 23, so every recorded start replays unchanged. In a [classic game](#req-classic) `{"startingCards":"both","classic":true}` names both. Without the classic rules both together have no other spelling. Reject every other value, and reject the argument when the seventh is missing.
 
 Apply the choice after the setup of Farm and Iron World. They add their first brick and iron only under **1 of each**. Without it every hand starts empty, including iron. Record a named choice in `startingCards` and leave the field out when the argument is omitted. The choice changes hands only. It does not change menus, prices, terrain, decks or the first seat, and it never grants a commodity.
+
+#### REQ: classic
+
+New games play the classic rules. Their host adds `"classic":true` to the eighth start argument, for example `{"startingCards":"second","classic":true}`. Record it as `classic: true` in the state. Every rule below that says *in a classic game* depends on this field only.
+
+A start without the field follows the rules of Standard pack revision 23 and never has the field in its state, so games of earlier versions continue with their own rules. The field takes no other value. The options always name the [starting cards](#req-starting-cards), here also with `both`. Reject unknown options.
+
+#### REQ: bank
+
+In a classic game the bank holds 19 cards of each resource, iron included, and 12 of each commodity. Every card is in a hand or in the bank. Payments, discards and cards paid for a trade go back to the bank, so the supply of a kind is its number of cards less those in all hands. Keep no separate pile in the state.
+
+On a roll first add up what every producing tile owes, with the cards of cities and farms, for each kind on its own:
+
+| The bank has | Who should get the kind | Payment |
+|---|---|---|
+| Enough for all | Anyone | Everything |
+| Too few | One player | All that is left |
+| Too few | Several players | Nothing of this kind to anybody |
+
+Other kinds are paid as usual. For example, wood pays Ann two and Ben one, and grain pays Ben one. With two wood left nobody gets wood, and Ben still gets his grain.
+
+A bank trade cannot take more cards than the bank has. The harvest development card offers only kinds that are left, and checks again for its second card. The robber, a levy and trades between players move cards from hand to hand and never touch the supply.
+
+Publish `shortage`, the kinds that the last roll could not pay in full, in ascending order and without numbers. It is empty after a roll that paid everything. The next roll replaces it.
+
+Publish `market.supply`, one number per kind in the order of the baskets: 0, 1, 2, or 3 for three or more. An exact larger number would tell two players each other's hand.
+
+When a player is eliminated, the cards of that hand go back to the bank.
+
+#### REQ: bonus-cards
+
+In a classic game a roll pays buildings only. The host can keep the free cards of earlier versions with `"bonusCards":true` in the options, next to `"classic":true`. Record it as `bonusCards: true`. Then the active player also gets the wood and stone of the roll described under [turn](#req-turn), after the buildings and as far as the bank has them. The option takes no other value and is refused without the classic rules. The city provider reads the same field for its reward on improvements.
+
+#### REQ: pieces
+
+In a classic game each player has five settlement pieces and four city pieces. The opening uses the same pieces. Offer no settlement without a free settlement piece and no upgrade without a free city piece. An upgrade returns the settlement piece. A metropolis stands on a city and still uses its piece.
+
+An attack can turn a city into a settlement while its owner has all five settlements on the board. The city piece then stays, lying on its side. Such a home counts as a settlement for points, income, walls and attacks. It uses a city piece and no settlement piece, also when a settlement piece becomes free later. While a player has one, only a home of this kind can be upgraded, at the ordinary price. The city provider adds its corner to `lostCities`, a public list. Remove the corner when the home is a city again or is gone.
 
 #### REQ: spacing
 
@@ -125,7 +222,7 @@ New habitations require an empty building site at least two edges from every exi
 
 #### REQ: turn
 
-After placement, cycle through the surviving seats. Each seat in a placed game has fifteen road pieces in total, including both opening roads. Each lost road continues to count against the limit. The older fixed fixtures retain their supply of twelve. Except on seven, a turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
+After placement, cycle through the surviving seats. Each seat in a placed game has fifteen road pieces in total, including both opening roads. Each lost road continues to count against the limit. The older fixed fixtures retain their supply of twelve. In a classic game a turn harvests nothing beyond its tiles unless the host keeps the [bonus cards](#req-bonus-cards). Otherwise, except on seven, a turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
 Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit [outside](#req-knight-places), at a free corner on an own road. Promote individually to three. Without combat allow one per corner. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
 
@@ -196,18 +293,29 @@ After rolling, the active player sends one private offer to one or more living o
 
 | Argument | Effect |
 |---|---|
-| `["bank", rev, give, take]` | Pay one kind at the quoted rate multiplied by the number requested of one different kind. Bank supply is unlimited as in production. |
-| `["offer", rev, give, take, peers]` | Publish any valid pair to distinct eligible seats. Check only the sender’s funds. Count one of three sends per turn even if later cancelled. |
+| `["bank", rev, give, take]` | Pay one kind at the quoted rate multiplied by the number requested of one different kind. In a classic game the [bank](#req-bank) must have the cards. |
+| `["offer", rev, give, take, peers]` | Publish any valid pair to distinct eligible seats. Check only the sender’s funds. Count one of three sends per turn, ten in a classic game, even if later cancelled. |
 | `["reply", rev, peer, give, take]` | Approve the proposed terms or suggest a different pair. Record one reply, checking only what this peer would pay. |
 | `["pass", rev, peer]` | Decline or withdraw this peer’s reply. No further response from this peer for that offer. |
 | `["accept", rev, peer]` | Settle only this peer’s recorded terms after rechecking both hands. Close the whole offer and mark the partner used. |
 | `["cancel", rev]` | Close the entire offer without spending cards or restoring a send. |
+| `["propose", rev, peer, give, take]` | In a classic game only: [another player proposes](#req-proposals) terms to the active player. |
 
 Append an optional sixth argument `[anyGive,anyTake]` to a player offer only. Store a copy as `offer.flex`. Use whole counts from 0 to 99 with at least one positive. For a positive count supply nine zeros on that side. Zero requires a concrete basket. The proposer must hold enough enabled cards outside a fixed request, and leave an enabled kind outside any fixed payment. An unspecified quantity may combine kinds. Only exact proposals can be approved unchanged. A flexible invitation requires a concrete counter, which can differ in quantity and never authorizes payment by itself. Every reply, acceptance and bank transaction retains the ordinary exact-card checks.
 
-`market.offer` is `null` until publication. While open it contains `give`, `take`, `peers`, `replies` and the optional `flex` pair. Copy the published terms and each reply. A missing reply key means pending. A string seat key maps to the response pair or `null` for a pass. No second offer or bank exchange while an offer is open. An ordinary move, End turn or timeout invalidates the offer. Clear both `market.sent` and `market.used` on turn rotation. Exclude self, eliminated seats and already settled partners.
+`market.offer` is `null` until publication. While open it contains `give`, `take`, `peers`, `replies` and the optional `flex` pair. Copy the published terms and each reply. A missing reply key means pending. A string seat key maps to the response pair or `null` for a pass. No second offer or bank exchange while an offer is open. An ordinary move, End turn or timeout invalidates the offer. Clear both `market.sent` and `market.used` on turn rotation. Exclude self, eliminated seats and, except in a classic game, already settled partners.
 
-Only a bank exchange or confirmed deal transfers cards, invokes the selected resource and city permit hooks with `["trade", peer, give, take]` (peer zero for bank), consumes a `trade` action and earns one ten-second bonus. A veto aborts the whole operation. Costs come from the approved terms. Exclude trades from ordinary menus. Keep the existing turn, dice and production, refresh the menu and conserve each exchanged card between the players. Count one `turn.played` / `standard.actions` for a settlement. The host records all market commands for replay and discloses only completed terms to bystanders during play.
+Only a bank exchange or confirmed deal transfers cards, invokes the selected resource and city permit hooks with `["trade", peer, give, take]` (peer zero for bank), consumes a `trade` action and earns one ten-second bonus. In a classic game, where partners can deal again and again, only the first deal with each partner in a turn earns it. A veto aborts the whole operation. Costs come from the approved terms. Exclude trades from ordinary menus. Keep the existing turn, dice and production, refresh the menu and conserve each exchanged card between the players. Count one `turn.played` / `standard.actions` for a settlement. The host records all market commands for replay and discloses only completed terms to bystanders during play.
+
+#### REQ: proposals
+
+In a classic game any living player can propose a trade to the active player while trading is open. The host authenticates the proposing seat. Check only what this seat would pay. `give` and `take` still describe the active side.
+
+Store the first proposal as `market.offer` with `proposed: true`, the proposing seat in `peers` and its terms as a ready reply. A further seat joins the list. A new proposal of the same seat replaces its earlier one. The terms on top are those of the first seat in the list. Refuse a proposal while the active player has an offer of their own open.
+
+The active player accepts one peer or cancels all. A proposer withdraws with a pass. Proposals never stop the active player: a bank trade keeps them, and an own offer replaces them. An ordinary move or the end of the turn removes them. Hosts show a proposer only their own terms.
+
+A classic game has no limit on deals with one partner. Each seat can send ten offers or proposals in a turn, only as a guard against a flood. Count proposals in `market.proposed`, one number for each seat after an unused zero, and clear them with the turn. Keep counting `sent` and `used`, so that an automated player can stop earlier.
 
 #### REQ: timing
 
@@ -227,7 +335,7 @@ Without Conquestor, in a Cities game with progress decks, each knight active whe
 
 Without Conquestor this is the only ordinary way to move, so a knight never enters a home.
 
-With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture, defeat and [chasing the robber](#req-chase). Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
+With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture, defeat, [chasing the robber](#req-chase) and [displacing a knight](#req-displace). Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
 #### REQ: dice
 
@@ -293,6 +401,14 @@ Only the city provider may offer `["improve", track, level]`, using integer trac
 
 In a deck-enabled match, only the city provider may offer `["activate", vertex, knight]` for a knight. Require an integer vertex in bounds, a positive integer knight ID and a unique vertex and ID pair. Require each selected permit. Submit an accepted offer to the city apply callback exactly once, with activation eligibility, cost and readiness owned by that provider.
 
+##### Levels in a classic game
+
+In a classic game the provider may offer `["improve", track, level, site]` for a level that wins a metropolis. Accept several offers for one track only if all of them name the same level and different sites in bounds. Any other mixture is an invalid city offer. The provider applies the purchase and places the metropolis.
+
+After production on a roll other than seven, compare each hand of resources and commodities with its size directly before production. Pass the number of cards that every seat received to the provider's progress operation `relief`, with zero at index zero. The provider may then open a decision for a seat that received nothing. The roller acts when all these decisions are made. Do not call the operation on a seven or in an earlier game.
+
+The provider may add `["progress-barter"]` once to the choices of a normal turn. It returns to the open offers of a card that was played earlier in the turn. Submit it to the provider as a progress step.
+
 Accept integer guild IDs 0–2 for commodities and −1 for resource-only production. Validate each seat’s three nonnegative integer commodity counts and three integer levels from zero through five after every operation. Validate the resource bank even with neither resource pack selected. Reject inconsistent counts or negative balances.
 
 #### REQ: progress-turn
@@ -318,7 +434,8 @@ Each hook receives the mutable match state. Operations described as mutations re
 | `dice` | Raw `[white, red, event]` | Return the effective dice. Keep the event face unchanged. |
 | `roll` | Effective `[white, red, event]` | Apply the event and set any pending decision before production. |
 | `seven` | `None` | Begin any remaining seven effects after production and after ordinary hand debts clear. |
-| `choices` | `None` | Return distinct `["progress-play", cardID]` entries for the ordinary action menu. |
+| `choices` | `None` | Return distinct `["progress-play", cardID]` entries for the ordinary action menu. In a classic game one `["progress-barter"]` may join them. |
+| `relief` | Cards that production paid to each seat | In a classic game, set a decision for a seat that received nothing. Called after production, never on a seven. |
 | `step` | `[selectedMove, samples]` | Resolve the private choice and set or clear the pending phase. |
 | `end` | `None` | Start required hand reduction or expire turn modifiers. The caller invokes this again after any turn-end reactions complete. |
 | `score` | `None` | Add public points to the freshly rebuilt score vector for living seats only. |
@@ -344,6 +461,30 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 **Given** three dealt islands in both presets with Farm and Iron World on and off, **when** starting a match, **then** Lean and Starlark agree on every field, number, odds count, opening site order and port. Each port lies on exactly one tile. The Standard robber starts on the dealt desert, or off the board with Iron World. Decks are prepared once the island is final. Later changes to the caller's lists never reach the match. **When** exchanging the numbers of any two tiles, **then** both accept or refuse the same exchanges. Reject missing, surplus, mistyped and unknown pieces, a numbered desert and an unnumbered field.
 
+### AC: classic-island
+
+**Given** each of the six corners with the desert on each of the 19 tiles, both introductory islands and Iron World on and off, **when** starting a classic game, **then** Lean and Starlark agree on terrain, numbers, odds, opening sites and ports. Lean walks the spiral and the shore on its own. Prove that no equal and no two red numbers touch. All 720 orders of the shore give nine ports on separate shore edges, four of them general. Prove that no two of them share a corner. **Given** introductory homes for two to four seats, **when** any seat starts, **then** every seat has two spaced homes, two joined roads, 13 roads left, two points and the cards of its second home. Reject malformed islands, both islands in an earlier game and introductory homes in the expansion.
+
+### AC: iron-port
+
+**Given** all 720 orders of the shore and three dealt islands, **when** the host names each of the four general ports, **then** Lean and Starlark agree on all nine ports. Prove that iron takes exactly one general port, leaving three, and that every other port stays. **Given** each kind of island in both modes, **when** a home stands at the iron port, **then** two iron buy one other card. A classic game without Iron World keeps four general ports. Reject a missing, malformed or needless choice.
+
+### AC: first-player
+
+**Given** two to four seats and each named seat from 0 to 6, **when** starting, **then** Lean and Starlark agree on the first seat or on the refusal, and the choice changes nothing but the turn. **Given** each first seat in both modes, **when** placing all homes and roads, **then** the order runs clockwise, then back, and that seat takes the first turn. Reject other types and the option in an earlier game.
+
+### AC: building
+
+**Given** 600 boards from open to crowded with rival homes, knights, roads, cities on their side, an empty road stock and Conquestor on and off, **when** listing the offers of a seat, **then** Lean and Starlark agree on every settlement, city and road. Prove that a settlement needs a road and its distance, that nobody settles on a rival's corner and that a road never passes two rival corners.
+
+### AC: points
+
+**Given** 600 boards in both modes with every holder of the awards and extra points from the Cities pack, **when** adding up the points, **then** Lean and Starlark agree for every seat. The Cities pack compares its own extra points.
+
+### AC: turn-winner
+
+**Given** two to four seats with each combination of no points and points below, at and above the goal, **when** each seat is on turn, **then** Lean and Starlark agree on the winner. Verify that a rival at the goal wins at the start of its own turn, that a higher rival does not stop the player on turn, and that hidden points count for the player on turn only.
+
 ### AC: placement
 
 **Given** each player count in each preset, **when** choosing the first legal option throughout placement or the last legal option throughout placement, **then** Lean and Starlark agree on the active seat, building or road and ordered options. With no named choice of starting cards, the starting bank stays unchanged through the second home. Placing the second road adds exactly one resource per productive tile touching that home. Compare grants at all 54 sites with and without Iron World. On the centre layout at site 18 grant two brick and, only in Iron World, one iron. Each seat starts regular play with its chosen two homes, their chosen roads and thirteen spare road pieces. Refuse a sixteenth road even when funded. Never refund a lost piece. Scores are two in Standard and three in the expansion. Reject rolls, stale choices and nonincident roads during setup.
@@ -351,6 +492,18 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: starting-cards
 
 **Given** the four choices with and without Iron World, **when** placing a first or a second home at each of the 54 sites, **then** Lean and Starlark agree on the starting hand and on the cards granted by its road. Prove that a start without a choice keeps the earlier rule, that the hand is empty without **1 of each**, that no card arrives before the second road and that none arrives when the second home does not pay. **Given** Standard with the robber, Standard with development cards and the expansion with decks, each with Farm and Iron World on and off, **when** placing all homes and roads, **then** the choice changes nothing but the hands and the `startingCards` field. Reject unknown, mistyped, missing and surplus fields and a ninth argument.
+
+### AC: classic
+
+**Given** each placed profile, **when** a start names the classic rules, **then** the state repeats the choice, `both` starting cards give the same hands as an earlier start without a choice, and a start without it has no such field. Reject other values, an unknown option and options without starting cards.
+
+### AC: bank
+
+**Given** 0 to 7 cards left and up to three claims for each of three seats, **when** paying one kind, **then** Lean and Starlark agree in all 512 cases on the cards and on the shortage. Prove that a payment never exceeds the supply, that enough cards pay everyone and that several players get nothing from too few. **Given** both modes and two to four seats, **when** a roll is short of one kind, **then** pay the other kinds, and check resource and commodity of a city separately. Play the harvest card with none, one or two cards left of each kind and compare both menus with Lean, including a bank that ends the card at once. Refuse a bank trade beyond the supply. Check that no more than three is shown, that a roll pays buildings only, that the host can keep the bonus cards, and that no step of a game overdraws the bank. A start without the classic rules keeps its income and an unlimited bank.
+
+### AC: pieces
+
+**Given** every number of settlements, cities and cities on their side, **when** building the menu, **then** Lean and Starlark agree on the pieces left and on settlements and upgrades. Prove that an upgrade returns a settlement piece and that upgrades and lost cities never use more than five and four pieces. A city on its side leaves the list when it stands again or is gone.
 
 ### AC: spacing
 
@@ -400,6 +553,10 @@ For a decision that needs committed randomness, the city provider sets the priva
 
 **Given** two or more players after rolling, **when** comparing Lean and Starlark for exact and incorrect bank prices, multiple recipients, counters, withdrawals, cancellation, stale commands and repeated partners, **then** agree on acceptance, revision, hands, quotas and pending terms. Check two and three lots at every port rate. Exercise flexible requests and payments, both at once, unavailable quantities, empty replies, mandatory assent and exact transfer. Verify the three-offer ceiling, reset on rotation, unchanged hands on rejection and expiration after other moves. Reject inactive phases, out-of-range quantities, disabled kinds, malformed inputs, hidden provider vetoes and injected menu trades. Check all proofs with warnings as errors.
 
+### AC: proposals
+
+**Given** a classic table, **when** players join, replace and withdraw proposals, and the active player accepts, cancels, trades with the bank or sends an own offer, **then** Lean and Starlark agree on every state. Trade repeatedly with one partner and refuse the eleventh offer and the eleventh proposal of a turn. Refuse proposals in earlier games.
+
 ### AC: timing
 
 **Given** a regular action menu, **when** two valid actions succeed, **then** the actor and dice persist, the menu updates and the host may credit ten seconds per continuing action. No duplicate roll or production occurs. Verify free index zero, rejected vetoes, immediate victory, elimination and final-turn adjudication. Compare the clock and turn transitions against Lean.
@@ -415,6 +572,14 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: chase
 
 **Given** every combination of a home, a neighbouring robber, readiness before the roll and readiness now, **when** offering the chase, **then** Lean and Starlark agree on 16 cases and only one permits it. **When** a knight chases, **then** it is inactive, the phase is the robber's choice of a seven, and the hand, turn and dice are unchanged. A knight in a city, one readied this turn, a rival's knight and one beside another tile get no offer, and neither does anyone while the robber waits off the board. With Conquestor a chase uses up the maneuver, and an earlier maneuver or a recruit removes the offer.
+
+### AC: knight-moves
+
+**Given** four nets of roads, among them a ring, a gap and no road at all, and every arrangement of free corners, own pieces and rival pieces on four corners, **when** a knight looks for a way, **then** Lean and Starlark agree on the free corners and on the rival corners it reaches in all 324 cases. Prove that no way leads through a rival piece and that without roads there is none. **Given** every order of four moments out of a roll, a grain and an action, **then** they agree when the knight can act. Prove that a knight readied in a turn waits for the next roll and that it acts once per turn.
+
+### AC: displace
+
+**Given** every combination of a home at either end, three ranks and zero to two guards, and every arrangement of free corners, own pieces and rival knights on a small net of roads, **when** offering displacements, **then** Lean and Starlark agree on 828 cases. Prove that the displaced knight is weaker, that rank three and homes are safe and that no way leads past a rival. **When** a knight displaces another, **then** it stands inactive on the corner, the owner of the other knight decides next, and the turn, dice and hands are unchanged. A knight readied this turn, an equal rank, two guards, a rival road or piece on the way and an earlier game get no offer. With Conquestor an earlier maneuver or a recruit removes it. A trail that both moves close and open again keeps its award.
 
 ### AC: maneuver
 
@@ -433,6 +598,8 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: development
 
 **Given** a fresh Standard deck, **when** buying and playing, **then** verify the exact cost and top card, no immediate play, depletion, charter victory, one play per turn, patrol before rolling, leader ties, free roads with limited stock, repeated harvest, levy conservation and rejection of invalid permutations and stale commands.
+
+**Given** the whole deck, hands with new and older copies, each phase, price and pile, three patrol counts with every incumbent and eliminated seat, and each choice of harvest and levy, **when** offering or playing cards, **then** Lean and Starlark agree on the offers, the holder of Largest Army, the public and final scores and the hands. Prove one play per turn, no play in the turn of purchase, that a tie keeps the holder and that levy leaves no rival a card of that kind.
 
 ### AC: robber
 
@@ -459,6 +626,10 @@ For a decision that needs committed randomness, the city provider sets the priva
 **Given** an event that opens another seat's response, **when** the seat selects or times out, **then** no production or resource-debt calculation has occurred before the response, and the original roller receives production exactly once after the reaction. Compare Lean and Starlark phase transitions, including a seven, and reject premature rolls, market commands, stale choices and noncanonical samples. Verify an effective dice change preserves the event face and remains the dice for production and all following actions.
 
 **Given** progress plays in the action phase, **when** playing more than one or ending over the hand limit, **then** keep the actor and dice until the last required decision, apply ordinary cost and bank-rate bonuses once, and rotate once. Verify the scores update during a pending queue and two sequential awards may turn an apparent victory into a draw. Test progress points and board points together, removal of an eliminated hand without counting its progress points, and expiry of one-turn bonuses. Check the exact reachability and success of a complete opening-to-rotation turn in the integrated game.
+
+### AC: levels
+
+**Given** a classic game with three seats, **when** a roll pays only one of them, **then** the provider learns exactly how many cards each seat received, another seat's choice comes before the roller's turn, and the roller continues with the same dice. Check that a seven starts no choice, that a level offered with two cities reaches the provider with the chosen one and costs no resources, and that the barter command reaches the provider. Refuse repeated sites, mixed levels, a mixture with a plain offer and sites off the board. Refuse all of these forms in an earlier game. Compare every sequence of up to three offers and of up to three card choices with Lean, in classic and earlier games, and the production report on a seven and another roll: 692 rows. Prove that no offer repeats, that an earlier game names no site and that a seven asks nobody.
 
 ### AC: rules
 

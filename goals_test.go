@@ -201,6 +201,38 @@ func TestVictoryProofs(t *testing.T) {
 #print axioms Dice.ironSeven
 #print axioms Discard.ironBeforeDebt
 #print axioms Discard.farmBeforeDebt
+#print axioms onlyTurnWins
+#print axioms ClassicIsland.redsApart
+#print axioms ClassicIsland.fourGeneralPorts
+#print axioms FirstPlayer.namedSeatStarts
+#print axioms FirstPlayer.onlySeatsStart
+#print axioms Development.notInItsFirstTurn
+#print axioms Development.tieKeepsHolder
+#print axioms Development.levyTakesAll
+#print axioms Bank.enough
+#print axioms Bank.nobody
+#print axioms Bank.withinSupply
+#print axioms Bank.handReturns
+#print axioms Bank.earlierBonus
+#print axioms Bank.noBonusByDefault
+#print axioms Bank.harvestInStock
+#print axioms Bank.emptyBankEndsHarvest
+#print axioms Bank.hidesHands
+#print axioms Bank.showsShortage
+#print axioms Pieces.upgradeReturnsPiece
+#print axioms Pieces.upgradeStaysLegal
+#print axioms Pieces.lossStaysLegal
+#print axioms Pieces.lostCityFirst
+#print axioms StartingCards.unnamedBefore
+#print axioms ClassicIsland.portsApart
+#print axioms ClassicIsland.ironTakesOneGeneralPort
+#print axioms ClassicIsland.otherPortsStay
+#print axioms ClassicIsland.threeGeneralPorts
+#print axioms Building.settlementNeedsRoad
+#print axioms Building.settlementsKeepDistance
+#print axioms Building.rivalHoldsCorner
+#print axioms Building.roadStopsAtRivals
+#print axioms Score.everySource
 `
 	command := exec.Command("lean", "-DwarningAsError=true", "--stdin")
 	command.Stdin = strings.NewReader(string(source) + checks)
@@ -224,7 +256,39 @@ func TestVictoryProofs(t *testing.T) {
 'Dice.noSeven' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Dice.ironSeven' depends on axioms: [propext]
 'Discard.ironBeforeDebt' does not depend on any axioms
-'Discard.farmBeforeDebt' does not depend on any axioms`
+'Discard.farmBeforeDebt' does not depend on any axioms
+'onlyTurnWins' depends on axioms: [propext, Quot.sound]
+'ClassicIsland.redsApart' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClassicIsland.fourGeneralPorts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FirstPlayer.namedSeatStarts' depends on axioms: [propext]
+'FirstPlayer.onlySeatsStart' depends on axioms: [propext, Quot.sound]
+'Development.notInItsFirstTurn' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Development.tieKeepsHolder' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Development.levyTakesAll' depends on axioms: [propext, Quot.sound]
+'Bank.enough' depends on axioms: [propext]
+'Bank.nobody' depends on axioms: [propext]
+'Bank.withinSupply' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Bank.handReturns' depends on axioms: [propext, Quot.sound]
+'Bank.earlierBonus' does not depend on any axioms
+'Bank.noBonusByDefault' does not depend on any axioms
+'Bank.harvestInStock' depends on axioms: [propext]
+'Bank.emptyBankEndsHarvest' depends on axioms: [propext]
+'Bank.hidesHands' depends on axioms: [propext, Quot.sound]
+'Bank.showsShortage' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pieces.upgradeReturnsPiece' depends on axioms: [propext, Quot.sound]
+'Pieces.upgradeStaysLegal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pieces.lossStaysLegal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Pieces.lostCityFirst' depends on axioms: [propext]
+'StartingCards.unnamedBefore' depends on axioms: [propext]
+'ClassicIsland.portsApart' does not depend on any axioms
+'ClassicIsland.ironTakesOneGeneralPort' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClassicIsland.otherPortsStay' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ClassicIsland.threeGeneralPorts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Building.settlementNeedsRoad' depends on axioms: [propext]
+'Building.settlementsKeepDistance' depends on axioms: [propext]
+'Building.rivalHoldsCorner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Building.roadStopsAtRivals' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Score.everySource' depends on axioms: [propext, Classical.choice, Quot.sound]`
 	if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 		t.Fatalf("Unexpected goal proof dependencies:\n%s", out)
 	}
