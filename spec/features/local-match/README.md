@@ -71,6 +71,21 @@ The [starting cards](#req-starting-cards) decide what a player holds before the 
 
 During placement `opening` runs from 1 through 4 × N. Odd steps select a habitation. Even steps select a road incident to the previous building’s site, recorded in `openingSite`. Otherwise the site is −1. Set `opening` to zero when finished. The host submits one index from the current opening menu. Reject stale or invalid choices and all rolls until the last road. Keep the first regular turn unspent. Ignore elimination and victory during setup. After the last road, seat one may roll.
 
+#### REQ: knight-places
+
+Recruit a knight outside only: at a corner without a building that an own road touches. Never recruit at a settlement, city or metropolis, in either preset, with or without Conquestor. A rival's piece closes the corner. An own knight closes it too, except with Conquestor, where several knights can share a corner outside. When no corner is free, offer no recruit until a new road reaches one.
+
+Knights inside a home depend on Conquestor:
+
+| | Without Conquestor | With Conquestor |
+| --- | --- | --- |
+| Knights in a home | None | Settlement 1, city 2, metropolis 3 |
+| Settling on a corner with own knights | After the knight has moved away | With one knight, which then stands inside. With more, after the others have left |
+
+A rival knight on a corner keeps everyone else from settling there. No rule removes a knight to make room. For example, Ann has a home, two roads and a knight at the far end of the second road. Without Conquestor she readies the knight, moves it to the corner between the roads in a later turn, and then builds the settlement. With Conquestor she can build at once, and the knight becomes its garrison.
+
+Conquestor's own rule limits [who can enter a home](https://github.com/sneat-games/hextlers-ext-conquestor/blob/main/spec/features/conquestor-attack/README.md#req-garrison).
+
 #### REQ: starting-cards
 
 The person who sets up a placed game chooses the starting cards with two independent settings:
@@ -99,7 +114,7 @@ New habitations require an empty building site at least two edges from every exi
 
 After placement, cycle through the surviving seats. Each seat in a placed game has fifteen road pieces in total, including both opening roads. Each lost road continues to count against the limit. The older fixed fixtures retain their supply of twelve. Except on seven, a turn harvests one wood and one ore, plus a white die bonus of wood on 1–3 or ore on 4–6. On a white six add one ore per rank of friendly knights. Choose any number of legal actions from successive fresh menus until End turn, timeout or victory. Pay ordinary resource costs from the active bank. The city provider handles commodity costs for improvements. Use the market to exchange cards. A pass banks the harvest. Grow via one unused adjacent edge from a friendly site or own road end, never through an opponent. Build on a free endpoint of your road, then upgrade to a city in either mode, and to metropolis only in the expansion. Settlement, city and metropolis score one, two and three respectively.
 
-Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit at a friendly home or own road end. Promote individually to three. Without combat allow one per site. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
+Use the selected Cities & Knights provider for all upgrades. Knights are available in the expansion and also with Conquestor in Standard. Recruit [outside](#req-knight-places), at a free corner on an own road. Promote individually to three. Without combat allow one per corner. With combat use the selected Conquestor campaign and resolver for movement, garrisons, road removal and combined attacks. Controls always re-evaluate the menu. All domain decisions and state changes belong to Starlark. Only accept trusted reachable state. The host checks turn identity and supplies one audited roll per live turn. The fixed test fixtures without placement keep one action per turn.
 
 #### REQ: longest-route
 
@@ -196,6 +211,8 @@ On rotation use only the seat’s public card count to decide whether to start a
 #### REQ: maneuver
 
 Without Conquestor, in a Cities game with progress decks, each knight active when the roll resolves may move once along a chain of owned roads. Friendly homes and knights permit passage. Opposing pieces stop the route. Stop only at an empty intersection, retaining the ID and rank, and deactivate. Spending grain to ready a knight cannot grant another move this turn.
+
+Without Conquestor this is the only ordinary way to move, so a knight never enters a home.
 
 With Conquestor, a placed match allows at most one maneuver per turn across movement, attack, capture and defeat. Recruiting also locks all maneuvers for the rest of that turn. Road removal is independent. Clear both locks when rotating. Every recruitment increments a match-wide serial before assigning the knight ID. Keep zero reserved and never reuse an ID.
 
@@ -377,6 +394,10 @@ For a decision that needs committed randomness, the city provider sets the priva
 ### AC: timber
 
 **Given** two seats with equal public card counts but different private wood, **when** each starts a turn, **then** their window durations agree. Verify keeping a card across turns, playing it only under the wood threshold, and denying premature rolls.
+
+### AC: knight-places
+
+**Given** a home at each level, a trail of own roads and zero through three knights at its end, **when** offering recruits and settlements with and without Conquestor, **then** Lean and Starlark agree. No home ever accepts a recruit. Without Conquestor one own knight blocks the settlement until it moves away. With Conquestor one knight does not block it and two do. A rival knight blocks both actions. A knight passes an own home and cannot stop there. With no free corner on an own road there is no recruit.
 
 ### AC: maneuver
 

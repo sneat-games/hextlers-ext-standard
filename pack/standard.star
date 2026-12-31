@@ -384,6 +384,15 @@ def place(s,m):
         s["p"] = pair+1 if pair < n else 2*n-pair
         s["menu"] = placement_menu(s)
 
+# specscore:implements feature/local-match#req:knight-places
+# Knights stand at corners. Only Conquestor lets one share a corner or a home.
+def can_recruit(combat, home, reached, knights):
+    return not home and reached and (combat or not knights)
+
+# The new settlement takes in one knight with Conquestor and none without.
+def can_settle_over(combat, knights):
+    return knights <= int(combat)
+
 def candidates(s, ask, campaign):
     p, sites = s["p"], s["sites"]
     blocked = blocked_sites(s)
@@ -401,6 +410,7 @@ def candidates(s, ask, campaign):
             ends[a] = True
             ends[b] = True
     extend = [False] * n
+    combat = s["combat"] == "on"
     for i in range(n):
         site = sites[i]
         owner = site[0]
@@ -409,13 +419,13 @@ def candidates(s, ask, campaign):
         extend[i] = True
         base = site[1]
         army = site[2]
-        if not base and ends[i] and i not in blocked:
+        if not base and ends[i] and i not in blocked and can_settle_over(combat,len(army)):
             out.append(["settle",i])
         if base == 1 and ask("develop","settlement","city","own"):
             out.append(["city",i])
         if base == 2 and ask("develop","city","metropolis","own"):
             out.append(["metropolis",i])
-        if (base or ends[i]) and (not army or s["combat"] == "on") and ask("develop","vacant","1","own"):
+        if can_recruit(combat,base,ends[i],len(army)) and ask("develop","vacant","1","own"):
             out.append(["recruit",i])
         for kid,rank in army:
             if rank < 3 and ask("develop",str(rank),str(rank+1),"own"):

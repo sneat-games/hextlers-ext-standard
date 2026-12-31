@@ -467,6 +467,34 @@ theorem cannotMoveThenAttack (recruited : Bool) :
 
 theorem positiveSerial (n : Nat) : n + 1 > n ∧ n + 1 ≠ 0 := by omega
 
+-- specscore:formalizes feature/local-match#req:knight-places
+def canRecruit (combat home reached : Bool) (knights : Nat) : Bool :=
+  !home && reached && (combat || knights == 0)
+
+def canSettleOver (combat : Bool) (knights : Nat) : Bool :=
+  knights ≤ (if combat then 1 else 0)
+
+theorem neverRecruitAtHome (combat reached : Bool) (knights : Nat) :
+    canRecruit combat true reached knights = false := by simp [canRecruit]
+
+-- Without Conquestor neither a recruit nor a new home puts a knight inside.
+theorem homesStayEmpty (knights : Nat) (h : canSettleOver false knights = true) :
+    knights = 0 := by
+  simp [canSettleOver] at h
+  exact h
+
+theorem settlementFits (combat : Bool) (knights : Nat)
+    (h : canSettleOver combat knights = true) : knights ≤ 1 := by
+  cases combat <;> simp [canSettleOver] at h <;> omega
+
+def showPlaces : IO Unit := do
+  for combat in [false,true] do
+    for knights in [:4] do
+      IO.println (canSettleOver combat knights)
+      for home in [false,true] do
+        for reached in [false,true] do
+          IO.println (canRecruit combat home reached knights)
+
 def showTurns : IO Unit := do
   let flags := [false,true]
   IO.println [seconds .before true false,seconds .roll true false,seconds .action true false]
@@ -1228,6 +1256,8 @@ def main (args : List String) : IO Unit := do
     return ← Supplies.showSupplies
   if args == ["dice"] then
     return ← Dice.showRolls
+  if args == ["knight-places"] then
+    return ← showPlaces
   if args == ["turns"] then
     return ← showTurns
   if args == ["city"] then

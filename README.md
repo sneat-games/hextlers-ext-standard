@@ -4,7 +4,7 @@ Two to four players race to 10 points in Standard or 13 in Cities & Knights. The
 
 The island has 19 terrain hexagons. The base island has four forests, four pastures, four grain fields, three hills, three stone mountains and an unnumbered desert. Iron World replaces the desert with one iron mountain numbered seven. Build settlements and cities on the 54 intersections where tile edges meet. Roads follow those edges, with 72 possible segments. Keep at least two road segments between habitations during placement and regular play.
 
-The [script](pack/standard.star) exports the manifest action and its companion play function. Call play on a private copy of reachable state with a Boolean lookup for resolved development and duel actions and the selected Conquestor campaign and resolver if enabled. Resolve the roll once, then complete any required discards and robber decisions. Play any number of legal actions until victory, End turn or timeout. Roads can reach opponents but cannot extend through their sites. A knight can occupy a bare road end before settling it.
+The [script](pack/standard.star) exports the manifest action and its companion play function. Call play on a private copy of reachable state with a Boolean lookup for resolved development and duel actions and the selected Conquestor campaign and resolver if enabled. Resolve the roll once, then complete any required discards and robber decisions. Play any number of legal actions until victory, End turn or timeout. Roads can reach opponents but cannot extend through their sites. A knight can occupy a bare road end. It has to leave before its owner settles there, except with Conquestor.
 
 ## Island choice
 
@@ -31,6 +31,8 @@ A road costs one wood and one brick. A settlement costs one each of wood, brick,
 Opening placement is untimed. The host rolls automatically unless a public card count requires a five-second pre-roll decision. After any required discards and robber decisions the roller has 60 seconds to act. Each successful action that continues the turn adds ten seconds. The host measures time, uses the pack’s `clock` values and submits index zero on timeout. Index zero keeps the card before a roll, discards from the largest pile during a discard, takes the first legal robber option during a mandatory choice and ends the turn in the regular action menu. The pack rejects any regular menu where that choice would be unavailable or cost resources.
 
 In Cities & Knights the event die and red die can grant Emergency Timber before tile production. Hold one card at a time. If you have less than two wood you may spend the card for two wood before rolling. The five-second window applies to every card holder, regardless of private supplies.
+
+Recruit a knight [outside](spec/features/local-match/README.md#req-knight-places), at a free corner on your own roads, never at a home. Without Conquestor a knight never stands in a home, and you cannot settle on a corner until your knight has left it. With Conquestor a knight can move in later, and one knight can stay on a corner that you settle.
 
 Conquestor allows one maneuver per turn across movement, attack, capture and defeat. Recruiting also closes the maneuver window until your next turn. Removing your own road is independent. A new knight receives a unique positive ID even when several join in one turn.
 
