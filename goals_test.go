@@ -193,6 +193,10 @@ func TestVictoryProofs(t *testing.T) {
 #print axioms Island.randomRange
 #print axioms roadLost
 #print axioms openingBeforeSecondRoad
+#print axioms StartingCards.recordedStartsUnchanged
+#print axioms StartingCards.emptyHand
+#print axioms StartingCards.nothingBeforeSecondRoad
+#print axioms StartingCards.noSecondHomeCards
 #print axioms Dice.noSeven
 #print axioms Dice.ironSeven
 #print axioms Discard.ironBeforeDebt
@@ -213,6 +217,10 @@ func TestVictoryProofs(t *testing.T) {
 'Island.randomRange' depends on axioms: [propext, Classical.choice, Quot.sound]
 'roadLost' depends on axioms: [propext, Quot.sound]
 'openingBeforeSecondRoad' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartingCards.recordedStartsUnchanged' does not depend on any axioms
+'StartingCards.emptyHand' depends on axioms: [propext]
+'StartingCards.nothingBeforeSecondRoad' depends on axioms: [propext, Classical.choice, Quot.sound]
+'StartingCards.noSecondHomeCards' depends on axioms: [propext]
 'Dice.noSeven' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Dice.ironSeven' depends on axioms: [propext]
 'Discard.ironBeforeDebt' does not depend on any axioms

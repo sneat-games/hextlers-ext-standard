@@ -184,6 +184,25 @@ def placed_prices():
     prices["promote"] = [0,1,0,0,0,1]
     return prices
 
+# specscore:implements feature/local-match#req:starting-cards
+# A start without a choice deals both, one of each resource and the cards of
+# the second home. Games recorded before the choice existed replay that way.
+STARTING_CARDS = ("second","each","none")
+
+def starting_cards(option):
+    if type(option) != "dict" or option.keys() != ["startingCards"] or option["startingCards"] not in STARTING_CARDS:
+        fail("bad starting cards")
+    return option["startingCards"]
+
+def second_home_pays(s):
+    return s.get("startingCards","second") == "second"
+
+def deal_starting_cards(s,choice):
+    s["startingCards"] = choice
+    # Farm and Iron World have already added their own first card.
+    if choice != "each":
+        s["bank"] = [[]]+[[0]*RESOURCES for _ in s["score"][1:]]
+
 # specscore:implements feature/local-match#req:placement
 def base_terrain(placed=False):
     if placed:
@@ -346,7 +365,7 @@ def place(s,m):
             s["route"]["lengths"][p] = route_length(s["roads"],s["sites"],p)
             for i,tile in enumerate(s["tiles"]):
                 resource = s["terrain"][i][0]
-                if resource >= 0 and s["openingSite"] in tile:
+                if resource >= 0 and s["openingSite"] in tile and second_home_pays(s):
                     s["bank"][p][resource] += 1
         else:
             s["route"]["lengths"][p] = 1
@@ -1372,7 +1391,7 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
     if ids not in ([],["farm"],["iron-world"],["farm","iron-world"]):
         fail("bad extras")
     if op == "start" and s == None:
-        if type(arg) != "list" or len(arg) not in (2,3,4,5,6,7) or (len(arg) >= 4 and arg[3] != "place"):
+        if type(arg) != "list" or len(arg) not in (2,3,4,5,6,7,8) or (len(arg) >= 4 and arg[3] != "place"):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
@@ -1392,11 +1411,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             s["goal"] = target
         race = s.get("untilWon")
         goal = s["goal"]
-        development = len(arg) == 7 and type(arg[6]) == "dict" and arg[6].keys() == ["development"]
-        robber = development or (len(arg) == 7 and arg[6] == "robber")
+        development = len(arg) >= 7 and type(arg[6]) == "dict" and arg[6].keys() == ["development"]
+        robber = development or (len(arg) >= 7 and arg[6] == "robber")
         if robber and s["mode"] != "standard":
             fail("robber profile requires Standard")
-        progress = len(arg) == 7 and not robber
+        progress = len(arg) >= 7 and not robber
         if progress and s["mode"] != "expansion":
             fail("progress requires placed expansion")
         if placing:
@@ -1405,6 +1424,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             begin_placement(s)
         if extras or "opening" in s:
             configure(s,extras,ids)
+        if len(arg) == 8:
+            deal_starting_cards(s,starting_cards(arg[7]))
         if placing:
             ports = dealt_island(s,arg[5]) if dealt else None
             if not dealt:

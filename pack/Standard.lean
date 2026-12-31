@@ -295,6 +295,56 @@ theorem openingBeforeSecondRoad (roads : Nat) (adjacent : List Nat) (h : roads <
   simp [openingGrant, different]
   rfl
 
+-- specscore:formalizes feature/local-match#req:starting-cards
+namespace StartingCards
+-- `both` is a start without a choice. It has no name in a start or a state.
+inductive Choice where | both | second | each | nothing
+
+def label : Choice → String
+  | .both => "both" | .second => "second" | .each => "each" | .nothing => "none"
+
+def eachResource : Choice → Bool
+  | .both | .each => true
+  | .second | .nothing => false
+
+def secondHome : Choice → Bool
+  | .both | .second => true
+  | .each | .nothing => false
+
+def empty : List Nat := [0,0,0,0,0,0]
+
+def hand (choice : Choice) (iron : Bool) : List Nat :=
+  if eachResource choice then Supplies.starter iron else empty
+
+def grant (choice : Choice) (roads : Nat) (adjacent : List Nat) : List Nat :=
+  if secondHome choice then openingGrant roads adjacent else empty
+
+theorem recordedStartsUnchanged (iron : Bool) (roads : Nat) (adjacent : List Nat) :
+    hand .both iron = Supplies.starter iron ∧ grant .both roads adjacent = openingGrant roads adjacent :=
+  ⟨rfl, rfl⟩
+
+theorem emptyHand (choice : Choice) (iron : Bool) (h : eachResource choice = false) :
+    hand choice iron = empty := by
+  simp [hand, h]
+
+theorem nothingBeforeSecondRoad (choice : Choice) (roads : Nat) (adjacent : List Nat) (h : roads < 2) :
+    grant choice roads adjacent = empty := by
+  simp only [grant, openingBeforeSecondRoad roads adjacent h, empty, ite_self]
+
+theorem noSecondHomeCards (choice : Choice) (roads : Nat) (adjacent : List Nat)
+    (h : secondHome choice = false) : grant choice roads adjacent = empty := by
+  simp [grant, h]
+
+def showChoices : IO Unit := do
+  for choice in [Choice.both,.second,.each,.nothing] do
+    for iron in [false,true] do
+      let resources := (List.range 19).map (Supplies.field iron)
+      IO.println s!"{label choice} {hand choice iron}"
+      for v in [:vertices.length] do
+        let adjacent := openingResources resources v
+        IO.println s!"{grant choice 1 adjacent} {grant choice 2 adjacent}"
+end StartingCards
+
 def showPlacement : IO Unit := do
   for iron in [false,true] do
     let resources := (List.range 19).map (Supplies.field iron)
@@ -1184,6 +1234,8 @@ def main (args : List String) : IO Unit := do
     return ← showCity
   if args == ["placement"] then
     return ← showPlacement
+  if args == ["starting-cards"] then
+    return ← StartingCards.showChoices
   if args == ["roster"] then
     return ← showRoster
   if args == ["production"] then
