@@ -136,6 +136,9 @@ def progress_policy(s,op,arg):
         s["score"] = [base+progress["points"][p] if base else 0 for p,base in enumerate(s["score"])]
     elif op == "finish":
         s["cards"][arg] = 0
+    elif op == "relief":
+        # Only the levels of the Cities pack answer this.
+        pass
     else:
         fail("unexpected operation "+op)
 

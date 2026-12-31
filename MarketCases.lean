@@ -15,6 +15,8 @@ import Lean.Data.Json
 #print axioms Market.inviteCeiling
 #print axioms Market.expiry
 #print axioms Market.closedRates
+#print axioms Market.noDealLimit
+#print axioms Market.noProposalBefore
 
 namespace Market
 open Lean
@@ -29,15 +31,16 @@ def cmd (r : Nat) (c : Command) :=
   | .pass p => build "pass" [toJson p]
   | .accept p => build "accept" [toJson p]
   | .cancel => build "cancel" []
+  | .propose p t => build "propose" [toJson p,toJson t.1,toJson t.2]
 
 def snapshot (s : State) : Json :=
   let offer := match s.offer with
     | none => Json.null
     | some o =>
       let replies := Json.mkObj (o.replies.map fun (p,t) => (toString p,toJson t))
-      Json.mkObj <| (o.flex.toList.map (fun x => ("flex",toJson x))) ++ [("give",toJson o.terms.1),("take",toJson o.terms.2),
+      Json.mkObj <| (o.flex.toList.map (fun x => ("flex",toJson x))) ++ (if o.proposed then [("proposed",toJson true)] else []) ++ [("give",toJson o.terms.1),("take",toJson o.terms.2),
         ("peers",toJson o.peers),("replies",replies)]
-  toJson [toJson s.rev,toJson s.sent,toJson s.used,offer,toJson s.hands]
+  toJson ([toJson s.rev,toJson s.sent,toJson s.used,offer,toJson s.hands] ++ if s.classic then [toJson s.proposed] else [])
 
 def output (row : List Json) : IO Unit := IO.println (toJson row).compress
 
@@ -141,5 +144,85 @@ def cases : IO Unit := do
   let s ← run s .cancel
   let _ ← run s (.send direct [3])
 
+-- The same table in a classic game: a bank with 19 and 12 cards, any number
+-- of offers and deals, and proposals of the other players.
+def classicStart (hands : List Basket) : IO State := do
+  let s ← initial []
+  let s := {s with classic := true, hands, proposed := [0,0,0,0]}
+  output [toJson "classic",toJson hands,snapshot s]
+  return s
+
+-- An ordinary move or the end of the turn, played with the menu of the table.
+def move (s : State) (rotate : Bool) : IO Unit := do
+  output [toJson "ordinary",toJson rotate,snapshot (ordinary s rotate)]
+
+def classicCases : IO Unit := do
+  let wood := units 0 1
+  let stone := units 1 1
+  let hands : List Basket := [[],[5,4,0,1,2,2,1,0,1],[0,2,2,1,1,1,0,1,1],[2,1,1,2,1,1,1,1,0]]
+  let mut s ← classicStart hands
+  for _ in [:6] do
+    s ← run s (.send (wood,stone) [2,3])
+    s ← run s .cancel
+  for _ in [:3] do
+    s ← run s (.send (wood,units 4 1) [2])
+    s ← run s (.reply 2 (wood,stone))
+    s ← run s (.accept 2)
+  s ← run s (.invite (wood,units 0 0) [3] 0 1)
+  let _ ← run s (.propose 2 (stone,units 2 1))
+  s ← run s .cancel
+  -- That was the tenth offer of the turn. Proposals have a count of their own.
+  s ← run s (.send (wood,stone) [2,3])
+  for t in [(1,(stone,units 2 1)),(4,(stone,units 2 1)),(2,(stone,units 2 9)),(2,(stone,stone))] do
+    let _ ← run s (.propose t.1 t.2)
+  -- Proposals join, replace each other, can be withdrawn and never block.
+  let proposals : IO State := do
+    let first ← classicStart hands
+    let second ← run first (.propose 2 (stone,units 2 1))
+    run second (.propose 3 (wood,units 5 1))
+  s ← proposals
+  let _ ← run s (.reply 2 (stone,units 2 1))
+  let _ ← run s (.accept 1)
+  let _ ← run s (.accept 3)
+  s ← proposals
+  s ← run s (.bank (units 0 4,stone))
+  let _ ← run s (.accept 2)
+  s ← proposals
+  let _ ← run s (.send (stone,units 5 1) [3])
+  s ← proposals
+  s ← run s .cancel
+  let _ ← run s .cancel
+  s ← proposals
+  s ← run s (.propose 2 (units 1 2,units 2 1))
+  s ← run s (.pass 3)
+  let _ ← run s (.pass 3)
+  s ← run s (.pass 2)
+  let _ ← run s (.pass 2)
+  s ← proposals
+  s ← run s (.pass 2)
+  let _ ← run s (.accept 2)
+  -- What the active player does not hold is refused at the end.
+  s ← run s (.propose 3 (units 3 2,units 5 1))
+  let _ ← run s (.accept 3)
+  s ← proposals
+  for _ in [:10] do
+    s ← run s (.propose 2 (stone,units 2 1))
+  for rotate in [false,true] do
+    s ← proposals
+    move s rotate
+    s ← classicStart hands
+    s ← run s (.send (wood,stone) [2])
+    move s rotate
+  s ← proposals
+  let _ ← run s (.invite (wood,units 0 0) [2] 0 1)
+  let table ← initial []
+  let _ ← run table (.propose 2 (stone,units 2 1))
+  for (kind,held) in [(1,18),(1,19),(3,18),(3,19),(6,11),(6,12)] do
+    let other := units kind held
+    let table ← classicStart [[],units 0 8,other,units 5 1]
+    let _ ← run table (.bank (units 0 8,units kind 2))
+    let _ ← run table (.bank (units 0 4,units kind 1))
+
 #eval cases
+#eval classicCases
 end Market

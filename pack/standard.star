@@ -38,6 +38,16 @@ def race_winner(scores, goal):
     result = winner(0,scores,goal)
     return 0 if result == len(scores) else result
 
+# In a classic game only the player on turn can win. The last seat alive wins
+# in every turn. There is no draw and no turn limit.
+def turn_winner(scores, goal, seat):
+    living = [p for p in range(1,len(scores)) if scores[p] > 0]
+    if not living:
+        fail("no surviving seat")
+    if len(living) == 1:
+        return living[0]
+    return seat if scores[seat] >= goal else 0
+
 def next_seat(scores, p):
     seats = len(scores)-1
     for i in range(seats):
@@ -60,6 +70,9 @@ def eliminate(s, seat):
     roads = [r for r in s["roads"] if r[2] != seat]
     s["lost"][seat] += len(s["roads"])-len(roads)
     s["roads"] = roads
+    if classic(s):
+        # The cards of a player who left go back to the bank.
+        hold(s,seat,[0]*CARDS)
 
 # specscore:implements feature/local-match#req:longest-route
 ROUTE_MINIMUM = 5
@@ -190,17 +203,46 @@ def placed_prices():
 STARTING_CARDS = ("second","each","none")
 
 def starting_cards(option):
-    if type(option) != "dict" or option.keys() != ["startingCards"] or option["startingCards"] not in STARTING_CARDS:
+    # Earlier games had both kinds without a name. The classic rules name them.
+    names = STARTING_CARDS+("both",) if type(option) == "dict" and "classic" in option else STARTING_CARDS
+    if type(option) != "dict" or option.get("startingCards") not in names:
         fail("bad starting cards")
     return option["startingCards"]
 
+# specscore:implements feature/local-match#req:classic
+# New games name the classic rules in their options. Every rule that differs
+# from an earlier release asks classic(s), so a start without it is unchanged.
+START_OPTIONS = ("startingCards","classic","bonusCards","first","ironPort")
+
+def start_options(option):
+    starting_cards(option)
+    if any([key not in START_OPTIONS for key in option]):
+        fail("bad start options")
+    if "classic" in option and option["classic"] != True:
+        fail("bad classic rules")
+    if "bonusCards" in option and (option["bonusCards"] != True or "classic" not in option):
+        fail("bad bonus cards")
+    if "first" in option and "classic" not in option:
+        fail("bad first player")
+    if "ironPort" in option and "classic" not in option:
+        fail("bad iron port")
+    return option
+
+def classic(s):
+    return s.get("classic",False)
+
+# specscore:implements feature/local-match#req:bonus-cards
+# Every earlier game pays them. A classic game does only if its host says so.
+def bonus_cards(s):
+    return not classic(s) or s.get("bonusCards",False)
+
 def second_home_pays(s):
-    return s.get("startingCards","second") == "second"
+    return s.get("startingCards","both") in ("second","both")
 
 def deal_starting_cards(s,choice):
     s["startingCards"] = choice
     # Farm and Iron World have already added their own first card.
-    if choice != "each":
+    if choice not in ("each","both"):
         s["bank"] = [[]]+[[0]*RESOURCES for _ in s["score"][1:]]
 
 # specscore:implements feature/local-match#req:placement
@@ -253,10 +295,93 @@ def dealt_island(s,choice):
             m = fields[j][1]
             if (n == m or (n in (6,8) and m in (6,8))) and any([v in s["tiles"][i] for v in s["tiles"][j]]):
                 fail("bad start island")
+    lay_island(s,fields)
+    return [site+[kinds[i]] for i,site in enumerate(DEALT_PORTS)]
+
+def lay_island(s,fields):
     # Iron World turns the desert into its mountain, wherever it was dealt.
     s["terrain"] = [[3,7] if k == -1 and s["iron"] else [k,n] for k,n in fields]
     s["odds"] = [6-magnitude(7-pip) if pip else 0 for _,pip in s["terrain"]]
-    return [site+[kinds[i]] for i,site in enumerate(DEALT_PORTS)]
+
+# specscore:implements feature/local-match#req:classic-island
+# Both rings run counterclockwise from the right corner of the island.
+OUTER_RING = [11,6,2,1,0,3,7,12,16,17,18,15]
+INNER_RING = [10,5,4,8,13,14]
+SPIRAL_TOKENS = [5,2,6,3,8,10, 9,12,11,4,8,10, 9,4,5,6,3,11]
+
+# The shore runs clockwise. Each of its six pieces covers five edges and holds
+# its ports at fixed edges, so moving a piece also moves its ports.
+SHORE = [3,0,4,1,5, 2,6,10,15,20, 26,32,37,42,46, 50,53,49,52,48, 51,47,43,38,33, 27,21,16,11,7]
+SHORE_PIECES = [[(0,-1),(3,5)],[(2,-1)],[(0,-1),(3,2)],[(2,0)],[(0,-1),(3,4)],[(2,1)]]
+
+def shore_ports(pieces):
+    ports = []
+    for i,piece in enumerate(pieces):
+        for edge,kind in SHORE_PIECES[piece]:
+            at = 5*i+edge
+            ports.append(sorted([SHORE[at],SHORE[(at+1)%30]])+[kind])
+    return ports
+
+# specscore:implements feature/local-match#req:iron-port
+def iron_ports(ports,option):
+    # The host draws which of the four general ports trades iron.
+    if type(option) != "int" or option < 0 or option > 3:
+        fail("bad iron port")
+    general = [i for i,port in enumerate(ports) if port[2] == -1]
+    return [port[:2]+[3] if i == general[option] else port for i,port in enumerate(ports)]
+
+def spiral_labels(desert,corner):
+    path = OUTER_RING[2*corner:]+OUTER_RING[:2*corner]+INNER_RING[corner:]+INNER_RING[:corner]+[9]
+    labels = [0]*19
+    for n,tile in enumerate([i for i in path if i != desert]):
+        labels[tile] = SPIRAL_TOKENS[n]
+    return labels
+
+INTRO_FIELDS = {
+    "standard": [[-1,0],[4,8],[5,11], [2,6],[5,3],[0,4],[1,9], [0,10],[4,5],[2,12],[0,11],[5,5], [4,2],[2,9],[1,4],[0,8], [1,6],[4,3],[5,10]],
+    "expansion": [[2,6],[1,2],[2,5], [0,3],[1,9],[-1,0],[0,10], [0,8],[4,4],[2,11],[5,3],[4,8], [5,10],[4,5],[1,6],[5,4], [4,9],[5,12],[0,11]],
+}
+INTRO_SHORE = {"standard":[0,1,2,3,4,5], "expansion":[5,3,1,4,0,2]}
+# First home and the far end of its road, then the second pair, for each seat.
+INTRO_HOMES = [[39,43,9,13],[31,36,40,44],[19,14,17,22],[41,45,29,34]]
+
+def is_classic_island(choice):
+    return type(choice) == "list" and len(choice) > 0 and type(choice[0]) == "string" and choice[0] in ("shuffled","intro")
+
+def shuffle_of(values,count):
+    return integers(values,count) and sorted(values) == list(range(count))
+
+def classic_island(s,choice):
+    if not classic(s):
+        fail("bad start island")
+    if choice[0] == "intro":
+        if len(choice) != 3 or not integers(choice[1:],2) or choice[1] not in (0,1) or choice[2] != -1:
+            fail("bad start island")
+        if choice[1] and s["mode"] != "standard":
+            fail("introductory homes need Standard")
+        lay_island(s,INTRO_FIELDS[s["mode"]])
+        return shore_ports(INTRO_SHORE[s["mode"]])
+    if (len(choice) != 4 or not shuffle_of(choice[1],19) or type(choice[2]) != "int" or
+        choice[2] < 0 or choice[2] > 5 or not shuffle_of(choice[3],6)):
+        fail("bad start island")
+    kinds = [DEALT_FIELDS[piece] for piece in choice[1]]
+    labels = spiral_labels(kinds.index(-1),choice[2])
+    lay_island(s,[[k,labels[i]] for i,k in enumerate(kinds)])
+    return shore_ports(choice[3])
+
+def place_intro_homes(s):
+    # The ordinary placement supplies the cards, the stock and the route.
+    n = len(s["score"])-1
+    for _ in range(4*n):
+        i = 2 if s["opening"] > 2*n else 0
+        home,end = INTRO_HOMES[s["p"]-1][i:i+2]
+        place(s,["road"]+sorted([home,end]) if s["opening"]%2 == 0 else ["settle",home])
+
+# specscore:implements feature/local-match#req:first-player
+def first_seat(seat,seats):
+    if type(seat) != "int" or seat < 1 or seat > seats:
+        fail("bad first player")
+    return seat
 
 # First legal pair in index order, excluding the chosen tile. Lean finds
 # these pairs by search. Both the blank and the unique seven may border
@@ -301,11 +426,11 @@ def decide_before(s,index):
         fail("stale or invalid pre-roll choice")
     if moves[index][0] == "timber":
         s["cards"][p] = 0
-        s["bank"][p][0] += 2
+        s["bank"][p][0] += min(2,bank_supply(s)[0]) if classic(s) else 2
     s["before"], s["menu"] = False,[]
 
 # specscore:implements feature/local-match#req:maneuver
-MANEUVERS = ("move","attack","capture","defeat","chase")
+MANEUVERS = ("move","attack","capture","defeat","chase","displace")
 
 def maneuver_allowed(kind,maneuvered,recruited):
     return kind not in MANEUVERS or (not maneuvered and not recruited)
@@ -324,6 +449,11 @@ def rotate(s, city=None):
             s["before"] = public_window(s["cards"][p])
             if s["before"]:
                 s["menu"] = before_menu(s["cards"][p],s["bank"][p][0])
+    if classic(s):
+        # Points from another player's turn count as soon as the own turn starts.
+        s["won"] = classic_result(s)
+        if s["won"]:
+            s["before"],s["menu"] = False,[]
 
 def begin_placement(s):
     n = len(s["score"])-1
@@ -377,11 +507,12 @@ def place(s,m):
         s["score"][p] += base
         s["openingSite"] = v
     if s["opening"] == 4*n:
-        s["opening"], s["p"], s["menu"] = 0,1,[]
+        s["opening"], s["p"], s["menu"] = 0,s.get("first",1),[]
     else:
         s["opening"] += 1
         pair = (s["opening"]-1)//2
-        s["p"] = pair+1 if pair < n else 2*n-pair
+        order = pair if pair < n else 2*n-1-pair
+        s["p"] = (s.get("first",1)-1+order)%n+1
         s["menu"] = placement_menu(s)
 
 # specscore:implements feature/local-match#req:knight-places
@@ -393,8 +524,34 @@ def can_recruit(combat, home, reached, knights):
 def can_settle_over(combat, knights):
     return knights <= int(combat)
 
+# specscore:implements feature/local-match#req:pieces
+SETTLEMENTS = 5
+CITIES = 4
+
+def pieces_left(s,p):
+    # A lost city without a settlement piece keeps its city piece, on its side.
+    lost = s.get("lostCities",[])
+    homes, cities = 0,0
+    for v,site in enumerate(s["sites"]):
+        if site[0] == p and site[1]:
+            if site[1] == 1 and v not in lost:
+                homes += 1
+            else:
+                cities += 1
+    return [SETTLEMENTS-homes,CITIES-cities]
+
+def can_upgrade(cities,own_lost,this_lost):
+    # A city on its side stands up again before any other home is upgraded.
+    return this_lost if own_lost else cities > 0
+
+def stand_lost_cities(s):
+    if "lostCities" in s:
+        s["lostCities"] = [v for v in s["lostCities"] if s["sites"][v][1] == 1]
+
 def candidates(s, ask, campaign):
     p, sites = s["p"], s["sites"]
+    homes_left, cities_left = pieces_left(s,p) if classic(s) else [1,1]
+    lost = [v for v in s.get("lostCities",[]) if sites[v][0] == p]
     blocked = blocked_sites(s)
     out = [["wait"]]
     # Vertex IDs are in [0,n). A directed pair fits in one integer, with
@@ -419,9 +576,9 @@ def candidates(s, ask, campaign):
         extend[i] = True
         base = site[1]
         army = site[2]
-        if not base and ends[i] and i not in blocked and can_settle_over(combat,len(army)):
+        if not base and ends[i] and i not in blocked and homes_left > 0 and can_settle_over(combat,len(army)):
             out.append(["settle",i])
-        if base == 1 and ask("develop","settlement","city","own"):
+        if base == 1 and can_upgrade(cities_left,bool(lost),i in lost) and ask("develop","settlement","city","own"):
             out.append(["city",i])
         if base == 2 and ask("develop","city","metropolis","own"):
             out.append(["metropolis",i])
@@ -523,10 +680,37 @@ def check_city(s):
     if type(guilds) != "list" or len(guilds) != len(s["tiles"]) or any([type(n) != "int" or n not in (-1,0,1,2) for n in guilds]):
         fail("invalid guilds")
 
-def improvement(m):
-    return (type(m) == "list" and len(m) == 3 and m[0] == "improve" and
-            type(m[1]) == "int" and m[1] in (0,1,2) and
+def improvement(m,sites=0):
+    # Classic levels four and five may name the city that gets the metropolis.
+    return (type(m) == "list" and (len(m) == 3 or (len(m) == 4 and type(m[3]) == "int" and m[3] >= 0 and m[3] < sites)) and
+            m[0] == "improve" and type(m[1]) == "int" and m[1] in (0,1,2) and
             type(m[2]) == "int" and m[2] >= 1 and m[2] <= 5)
+
+def new_improvement(m,sites,tracks):
+    # One plain offer per track, or one for each city that can be chosen.
+    if not improvement(m,sites):
+        return False
+    known = tracks.setdefault(m[1],[])
+    if known and (len(m) != 4 or not all([len(other) == 4 and other[2] == m[2] and other[3] != m[3] for other in known])):
+        return False
+    known.append(m)
+    return True
+
+def new_card_choice(m,classic_game,known):
+    if type(m) != "list" or not m or type(m[0]) != "string":
+        return False
+    if m == ["progress-barter"]:
+        key = ""
+        if not classic_game:
+            return False
+    else:
+        if len(m) != 2 or m[0] != "progress-play" or type(m[1]) != "string" or not m[1]:
+            return False
+        key = m[1]
+    if key in known:
+        return False
+    known[key] = True
+    return True
 
 # specscore:implements feature/local-match#req:progress-turn
 def progress_orders(orders):
@@ -629,8 +813,45 @@ def roll(s,arg,city):
         award_cards(s,city,red,dice[2])
     return white
 
-# specscore:implements feature/local-match#req:production
+# specscore:implements feature/local-match#req:bank
+RESOURCE_CARDS = 19
+COMMODITY_CARDS = 12
+
+def bank_supply(s):
+    # Every card is in a hand or in the bank, so the hands say what is left.
+    left = [RESOURCE_CARDS]*RESOURCES + [COMMODITY_CARDS]*3
+    for p in range(1,len(s["bank"])):
+        for i,n in enumerate(wallet(s,p)):
+            left[i] -= n
+    return left
+
+def share(left, claims):
+    # One kind of card. The bank pays all claims, one player what is left, or nobody.
+    total = 0
+    for n in claims:
+        total += n
+    if total <= left:
+        return claims[:]
+    alone = len([n for n in claims if n]) == 1
+    return [left if n and alone else 0 for n in claims]
+
 def produce(s, extras, city=None):
+    if not classic(s):
+        tile_income(s,extras,city)
+        return
+    left = bank_supply(s)
+    seats = range(1,len(s["bank"]))
+    before = [wallet(s,p)[:] for p in seats]
+    tile_income(s,extras,city)
+    after = [wallet(s,p) for p in seats]
+    claims = [[after[j][i]-hand[i] for j,hand in enumerate(before)] for i in range(CARDS)]
+    paid = [share(left[i],claims[i]) for i in range(CARDS)]
+    s["shortage"] = [i for i in range(CARDS) if paid[i] != claims[i]]
+    for j,hand in enumerate(before):
+        hold(s,j+1,[n+paid[i][j] for i,n in enumerate(hand)])
+
+# specscore:implements feature/local-match#req:production
+def tile_income(s, extras, city=None):
     for i,(resource,pip) in enumerate(s["terrain"]):
         if resource >= 0 and pip == s["die"]:
             if "progressActor" in s:
@@ -673,6 +894,8 @@ def new_market(s,city=None,dealt=None,rules=[]):
     if rules:
         market["closed"] = closed_ports(s,rules)
     market["rates"] = port_rates(s,market,city)
+    if classic(s):
+        market["supply"],market["proposed"] = bank_shows(s),[0]*len(s["score"])
     return market
 
 # specscore:implements feature/local-match#req:house-rules
@@ -837,14 +1060,50 @@ def discard_one(s,index):
         respond(s)
 
 def transfer(s,p,give,take):
-    updated = [n-give[i]+take[i] for i,n in enumerate(wallet(s,p))]
-    s["bank"][p] = updated[:RESOURCES]
+    hold(s,p,[n-give[i]+take[i] for i,n in enumerate(wallet(s,p))])
+
+def hold(s,p,cards):
+    s["bank"][p] = cards[:RESOURCES]
     if "goods" in s:
-        s["goods"][p] = updated[RESOURCES:]
+        s["goods"][p] = cards[RESOURCES:]
+
+# An exact number would tell what the others hold. Three means three or more.
+def bank_shows(s):
+    return [min(3,left) for left in bank_supply(s)]
 
 def eligible(s,peer):
     return (type(peer) == "int" and peer > 0 and peer < len(s["score"]) and
-            peer != s["p"] and s["score"][peer] > 0 and peer not in s["market"]["used"])
+            peer != s["p"] and s["score"][peer] > 0 and (classic(s) or peer not in s["market"]["used"]))
+
+# Enough for people. It only stops a flood of offers.
+def offer_limit(s):
+    return 10 if classic(s) else 3
+
+# specscore:implements feature/local-match#req:proposals
+def propose_trade(s,peer,give,take):
+    market = s["market"]
+    offer = market["offer"]
+    if (not classic(s) or not eligible(s,peer) or (offer != None and not offer.get("proposed")) or
+        market["proposed"][peer] >= offer_limit(s) or
+        not valid_pair(market["kinds"],give,take) or not affordable(wallet(s,peer),take)):
+        fail("unavailable proposal")
+    if offer == None:
+        offer = {"proposed":True,"peers":[],"replies":{}}
+        market["offer"] = offer
+    withdraw_proposal(offer,peer)
+    offer["peers"].append(peer)
+    offer["replies"][str(peer)] = [give[:],take[:]]
+    first_proposal(offer)
+    market["proposed"][peer] += 1
+
+def withdraw_proposal(offer,peer):
+    if peer in offer["peers"]:
+        offer["peers"].remove(peer)
+        offer["replies"].pop(str(peer))
+
+def first_proposal(offer):
+    give, take = offer["replies"][str(offer["peers"][0])]
+    offer["give"],offer["take"] = give[:],take[:]
 
 # The host authenticates the active seat, or the addressed peer for a reply/pass.
 # Responses, including counters, use the active seat's point of view.
@@ -854,21 +1113,26 @@ def trade(s,arg,extras,city):
         fail("trade unavailable")
     market, p = s["market"], s["p"]
     cmd, rev = arg[:2]
-    sizes = {"bank":4,"offer":6 if len(arg) == 6 else 5,"reply":5,"pass":3,"accept":3,"cancel":2}
+    sizes = {"bank":4,"offer":6 if len(arg) == 6 else 5,"reply":5,"pass":3,"accept":3,"cancel":2,"propose":5}
     if type(cmd) != "string" or sizes.get(cmd) != len(arg) or type(rev) != "int" or rev != market["rev"]:
         fail("invalid or stale trade")
     offer, kinds = market["offer"], market["kinds"]
     peer = 0
+    if cmd == "propose":
+        propose_trade(s,arg[2],arg[3],arg[4])
+        return
+    proposed = offer != None and offer.get("proposed",False)
     if cmd in ("bank","offer"):
         give, take = arg[2:4]
         mine = wallet(s,p)
         valid = (flexible_terms(kinds,mine,give,take,arg[5]) if len(arg) == 6 else
                  valid_pair(kinds,give,take) and affordable(mine,give))
-        if offer != None or not valid:
+        # Proposals of others never keep the active player from trading.
+        if (offer != None and not proposed) or not valid:
             fail("unavailable terms")
         if cmd == "offer":
             peers = arg[4]
-            if (market["sent"] >= 3 or type(peers) != "list" or not peers or
+            if (market["sent"] >= offer_limit(s) or type(peers) != "list" or not peers or
                 not all([eligible(s,i) for i in peers]) or len({i:True for i in peers}) != len(peers)):
                 fail("unavailable audience")
             market["sent"] += 1
@@ -878,6 +1142,8 @@ def trade(s,arg,extras,city):
             return
         if not bank_price(port_rates(s,market,city),give,take):
             fail("wrong bank price")
+        if classic(s) and not affordable(bank_supply(s),take):
+            fail("the bank has too few cards")
     else:
         if offer == None:
             fail("no current offer")
@@ -888,6 +1154,13 @@ def trade(s,arg,extras,city):
         if not eligible(s,peer) or peer not in offer["peers"]:
             fail("unavailable peer")
         replies, key = offer["replies"], str(peer)
+        if cmd == "pass" and proposed:
+            withdraw_proposal(offer,peer)
+            if offer["peers"]:
+                first_proposal(offer)
+            else:
+                market["offer"] = None
+            return
         if cmd == "pass":
             if key in replies and replies[key] == None:
                 fail("already declined")
@@ -912,12 +1185,20 @@ def trade(s,arg,extras,city):
     transfer(s,p,give,take)
     if peer:
         transfer(s,peer,take,give)
-        market["used"].append(peer)
-    market["offer"] = None
+        if peer not in market["used"]:
+            market["used"].append(peer)
+    if peer or not proposed:
+        market["offer"] = None
 
 # specscore:implements feature/local-match#req:maneuver
-def knight_routes(s):
-    if s["combat"] != "off" or not s.get("mobile"):
+# Only a knight that is ready when the roll resolves can act in this turn.
+def rest_knights(s):
+    s["mobile"] = dict(s["progress"]["active"])
+
+# One entry per corner with a rested knight: the corner, those knights and,
+# in walking order, the free corners and the rival corners at the end of a way.
+def knight_walks(s):
+    if not s.get("mobile"):
         return []
     p, sites = s["p"], s["sites"]
     active = s["progress"]["active"]
@@ -926,25 +1207,62 @@ def knight_routes(s):
         if owner == p:
             roads.setdefault(a,[]).append(b)
             roads.setdefault(b,[]).append(a)
-    moves = []
+    walks = []
     for src in range(len(sites)):
         if sites[src][0] != p or src not in roads:
             continue
-        ready = [kid for kid,_ in sites[src][2] if str(kid) in s["mobile"] and active.get(str(kid))]
+        ready = [unit for unit in sites[src][2] if str(unit[0]) in s["mobile"] and active.get(str(unit[0]))]
         if not ready:
             continue
-        seen, queue = {src: True}, [src]
+        seen, queue, free, rivals = {src: True}, [src], [], []
         for i in range(len(roads)):
             if i >= len(queue):
                 break
             for dst in roads[queue[i]]:
-                if dst in seen or sites[dst][0] not in (0,p):
+                if dst in seen:
                     continue
                 seen[dst] = True
+                if sites[dst][0] not in (0,p):
+                    rivals.append(dst)
+                    continue
                 queue.append(dst)
                 if not sites[dst][0]:
-                    moves.extend([["move",src,dst,kid] for kid in ready])
-    return moves
+                    free.append(dst)
+        walks.append((src,ready,free,rivals))
+    return walks
+
+def knight_routes(s):
+    if s["combat"] != "off":
+        return []
+    return [["move",src,dst,kid] for src,ready,free,_ in knight_walks(s) for dst in free for kid,_ in ready]
+
+# specscore:implements feature/local-match#req:displace
+# A rested knight outside takes the corner of one lone, weaker rival knight.
+def can_displace(home, rank, standing, guards):
+    return not home and not standing and len(guards) == 1 and rank > guards[0]
+
+def knight_displacements(s):
+    if not classic(s):
+        return []
+    sites = s["sites"]
+    return [["displace",src,dst,kid] for src,ready,_,rivals in knight_walks(s) for dst in sorted(rivals) for kid,rank in ready
+            if can_displace(sites[src][1],rank,sites[dst][1],[guard for _,guard in sites[dst][2]])]
+
+# The attacker leaves its corner first. The rival then moves its own knight.
+def displace_knight(s, m, city):
+    _,src,dst,kid = m
+    sites = s["sites"]
+    army = sites[src][2]
+    unit = army.pop([one[0] for one in army].index(kid))
+    if not army:
+        sites[src][0] = 0
+    rival, guard = sites[dst][0], sites[dst][2][0]
+    sites[dst] = [s["p"],0,[unit]]
+    spend_knight(s,kid)
+    city["progress"](s,"displaced",[rival,dst,guard])
+
+def retreat_pending(s):
+    return classic(s) and s.get("progressPhase") == "retreat"
 
 # specscore:implements feature/local-match#req:chase
 # Only a knight outside that was ready before the roll can chase.
@@ -959,12 +1277,15 @@ def robber_chases(s):
     return [["chase",v,kid] for v in sorted(beside) if sites[v][0] == s["p"] for kid,_ in sites[v][2]
             if can_chase(sites[v][1],True,str(kid) in s["mobile"],active.get(str(kid),False))]
 
-# The rest is the robber of a seven: another tile, then one card.
-def chase_robber(s, m, city):
-    s["progress"]["active"].pop(str(m[2]))
-    s["mobile"].pop(str(m[2]))
+def spend_knight(s, kid):
+    s["progress"]["active"].pop(str(kid))
+    s["mobile"].pop(str(kid))
     if s["combat"] == "on":
         s["maneuvered"] = True
+
+# The rest is the robber of a seven: another tile, then one card.
+def chase_robber(s, m, city):
+    spend_knight(s,m[2])
     city["progress"](s,"seven",None)
 
 def menu(s, ask, campaign, extras, city=None):
@@ -976,15 +1297,15 @@ def menu(s, ask, campaign, extras, city=None):
         options.extend(ext["offers"](s))
     if any([m[0] == "improve" for m in options]):
         fail("improvement outside city offers")
-    if any([m[0] in ("wall","discard","activate","chase") or m[0].startswith("progress-") for m in options]):
+    if any([m[0] in ("wall","discard","activate","chase","displace") or m[0].startswith("progress-") for m in options]):
         fail("reserved offer")
     if any([m[0] == "trade" for m in options]):
         fail("trades require market commands")
     if city != None:
         tracks, vertices, activations = {},{},{}
         for m in city["offers"](s):
-            if improvement(m) and m[1] not in tracks:
-                tracks[m[1]] = True
+            if new_improvement(m,len(s["sites"]) if classic(s) else 0,tracks):
+                pass
             elif (type(m) == "list" and len(m) == 2 and m[0] == "wall" and
                   type(m[1]) == "int" and m[1] >= 0 and m[1] < len(s["sites"]) and m[1] not in vertices):
                 vertices[m[1]] = True
@@ -999,6 +1320,7 @@ def menu(s, ask, campaign, extras, city=None):
     options.extend(routes)
     if city != None:
         options.extend(robber_chases(s))
+        options.extend(knight_displacements(s))
     moves = []
     farm = "on" if s.get("farm",False) else "off"
     for m in options:
@@ -1012,7 +1334,7 @@ def menu(s, ask, campaign, extras, city=None):
             if all(permits):
                 moves.append(m)
             continue
-        if m[0] == "chase":
+        if m[0] in ("chase","displace"):
             if all(permits) and maneuver_allowed(m[0],s["maneuvered"],s["recruited"] and s["combat"] == "on"):
                 moves.append(m)
             continue
@@ -1035,10 +1357,8 @@ def menu(s, ask, campaign, extras, city=None):
             fail("invalid progress choices")
         known = {}
         for m in cards:
-            if (type(m) != "list" or len(m) != 2 or m[0] != "progress-play" or
-                type(m[1]) != "string" or not m[1] or m[1] in known):
+            if not new_card_choice(m,classic(s),known):
                 fail("invalid progress choice")
-            known[m[1]] = True
             moves.append(m)
     if "development" in s:
         moves.extend(development_choices(s,False))
@@ -1109,6 +1429,7 @@ def apply_move(s, m, resolve, extras, city=None, goal=None, previous_routes=None
 
 def refresh_scores(s,city,previous_routes):
     before = s["score"]
+    stand_lost_cities(s)
     s["score"] = [0]*len(before)
     for owner,base,_ in s["sites"]:
         s["score"][owner] += base
@@ -1123,7 +1444,9 @@ def refresh_scores(s,city,previous_routes):
         if (type(s["score"]) != "list" or len(s["score"]) != len(board) or s["score"][0] != 0 or
             any([type(n) != "int" or n < board[p] or (n and not board[p]) for p,n in enumerate(s["score"])])):
             fail("invalid progress score")
-    refresh_routes(s,previous_routes)
+    # Between a displacement and the retreat one knight stands nowhere.
+    if not retreat_pending(s):
+        refresh_routes(s,previous_routes)
     if "development" in s:
         development_army(s)
     if "route" in s and s["route"]["holder"]:
@@ -1132,7 +1455,9 @@ def refresh_scores(s,city,previous_routes):
 def finish_move(s,city,ended,goal):
     if type(s["goal"]) != "int" or s["goal"] != goal:
         fail("changed victory goal")
-    if "development" in s:
+    if classic(s):
+        s["won"] = classic_result(s)
+    elif "development" in s:
         s["won"] = development_result(s,ended,goal)
     else:
         s["won"] = race_winner(s["score"],goal) if s.get("untilWon") else turn_outcome(s["turn"],s["score"],ended,goal)
@@ -1195,12 +1520,24 @@ def development_army(s):
     if leader:
         s["score"][leader] += 2
 
-def development_result(s,ended,goal):
+def concealed_totals(s):
     # Keep concealed points out of public scores until the game ends.
     totals = s["score"][:]
-    for seat,hand in enumerate(s["development"]["hands"]):
-        if totals[seat]:
-            totals[seat] += len([card for card in hand if card == "charter"])
+    if "development" in s:
+        for seat,hand in enumerate(s["development"]["hands"]):
+            if totals[seat]:
+                totals[seat] += len([card for card in hand if card == "charter"])
+    return totals
+
+def classic_result(s):
+    totals = concealed_totals(s)
+    won = turn_winner(totals,s["goal"],s["p"])
+    if won:
+        s["score"] = totals
+    return won
+
+def development_result(s,ended,goal):
+    totals = concealed_totals(s)
     won = race_winner(totals,goal) if s.get("untilWon") else turn_outcome(s["turn"],totals,ended,goal)
     if won:
         s["score"] = totals
@@ -1212,7 +1549,8 @@ def development_effect_menu(s,ask,campaign,extras):
         return [["progress-build",m[1],m[2]] for m in candidates(s,ask,campaign)
                 if m[0] == "road" and all([ext["permit"](s,m[:]) == True for ext in extras])]
     if d["effect"] in ("harvest","levy"):
-        return [["development-resource",kind] for kind in s["market"]["kinds"]]
+        left = bank_supply(s) if d["effect"] == "harvest" and classic(s) else [1]*CARDS
+        return [["development-resource",kind] for kind in s["market"]["kinds"] if left[kind] > 0]
     fail("invalid development effect")
 
 def development_continue(s,ask,campaign,extras,previous_routes):
@@ -1368,9 +1706,23 @@ def after_production_discard(s,city):
         s["progressPhase"] = "robber-seven"
         s["menu"] = robber_menu(s)
 
+def pay_bonus(s,p,white):
+    ranks = 0
+    for owner,_,army in s["sites"]:
+        if owner == p:
+            for _,rank in army:
+                ranks += rank
+    # The buildings come first when the bank of a classic game runs short.
+    left = bank_supply(s) if classic(s) else None
+    for i,n in enumerate(harvest(ranks,white)):
+        if left != None and n > left[i]:
+            n = left[i]
+            s["shortage"] = sorted({kind:True for kind in s["shortage"]+[i]})
+        s["bank"][p][i] += n
+
 def after_roll(s,white,extras,city):
     if "progressActor" in s:
-        s["mobile"] = dict(s["progress"]["active"])
+        rest_knights(s)
     p = s["p"]
     if s["die"] == 7:
         # Count debts once, after the event and any iron income.
@@ -1381,15 +1733,32 @@ def after_roll(s,white,extras,city):
         if not s["discard"]:
             after_production_discard(s,city)
     else:
-        ranks = 0
-        for owner,_,army in s["sites"]:
-            if owner == p:
-                for _,rank in army:
-                    ranks += rank
-        for i,n in enumerate(harvest(ranks,white)):
-            s["bank"][p][i] += n
         if "terrain" in s:
+            judged = classic(s) and "progressActor" in s
+            before = hand_sizes(s) if judged else []
             produce(s,extras,city)
+            gained = [n-before[i] for i,n in enumerate(hand_sizes(s))] if judged else []
+        if bonus_cards(s):
+            pay_bonus(s,p,white)
+        if "terrain" in s and judged:
+            # Only what production paid counts. A choice may now be due.
+            city["progress"](s,"relief",gained)
+
+def hand_sizes(s):
+    sizes = [0]*len(s["score"])
+    for p in range(1,len(sizes)):
+        for n in wallet(s,p):
+            sizes[p] += n
+    return sizes
+
+def wins_on_roll(s,goal):
+    # No answer of these phases can take a point from the player on turn. A
+    # retreat can still cut a route, and a pillage can still take a city.
+    harmless = ("draw","discard","reward")
+    if (not classic(s) or not s["progressRoller"] or s["progressPhase"] not in harmless or
+        any([entry[0] not in harmless for entry in s["progress"]["queue"]])):
+        return False
+    return turn_winner(s["score"],goal,s["progressActor"]) == s["progressActor"]
 
 def advance_progress(s,extras,city,goal,previous_routes):
     if s["die"]:
@@ -1400,6 +1769,9 @@ def advance_progress(s,extras,city,goal,previous_routes):
     # Reveal points and board changes now. Wait for every queued decision
     # before adjudicating victory or paying production.
     refresh_scores(s,city,previous_routes)
+    if wins_on_roll(s,goal):
+        s["p"],s["progressPhase"],s["menu"] = s["progressActor"],"",[]
+        s["progress"]["queue"],s["progress"]["pending"] = [],None
     if s["progressPhase"]:
         return
     if s["p"] != s["progressActor"]:
@@ -1432,6 +1804,11 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             fail("bad start")
         s = start(arg[0],arg[1],arg[2] if len(arg) >= 3 else 2)
         placing = len(arg) >= 4
+        options = start_options(arg[7]) if len(arg) == 8 else {}
+        if "classic" in options:
+            s["classic"] = True
+        if "bonusCards" in options:
+            s["bonusCards"] = True
         # Games without house rules keep exactly the state they always had.
         if house:
             if not placing:
@@ -1456,17 +1833,30 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         if progress and s["mode"] != "expansion":
             fail("progress requires placed expansion")
         if placing:
-            dealt = len(arg) >= 6 and is_dealt(arg[5])
+            shuffled = len(arg) >= 6 and is_classic_island(arg[5])
+            dealt = shuffled or (len(arg) >= 6 and is_dealt(arg[5]))
             target,resource = island_choice(arg[5],"iron-world" in ids) if len(arg) >= 6 and not dealt else (9,-1)
             begin_placement(s)
+            if "first" in options:
+                s["first"] = first_seat(options["first"],len(s["score"])-1)
+                s["p"] = s["first"]
         if extras or "opening" in s:
             configure(s,extras,ids)
         if len(arg) == 8:
-            deal_starting_cards(s,starting_cards(arg[7]))
+            deal_starting_cards(s,options["startingCards"])
         if placing:
-            ports = dealt_island(s,arg[5]) if dealt else None
-            if not dealt:
+            if shuffled:
+                ports = classic_island(s,arg[5])
+            elif dealt:
+                ports = dealt_island(s,arg[5])
+            else:
                 arrange_island(s,target,resource)
+                ports = shore_ports(range(6)) if classic(s) else None
+            if classic(s) and s["iron"]:
+                ports = iron_ports(ports,options.get("ironPort"))
+                s["ironPort"] = options["ironPort"]
+            elif "ironPort" in options:
+                fail("bad iron port")
             if robber:
                 robber_start(s)
             if development:
@@ -1484,10 +1874,13 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             city["progress"](s,"init",progress_orders(arg[6]))
             check_progress(s)
         if placing:
+            homes = shuffled and arg[5][0] == "intro" and arg[5][1] == 1
+            if homes:
+                place_intro_homes(s)
             s["market"] = new_market(s,city,ports,rules)
             s["roller"],s["discard"],s["queue"] = 0,0,[]
             set_limits(s,city)
-            s["menu"] = placement_menu(s)
+            s["menu"] = [] if homes else placement_menu(s)
         if type(s["goal"]) != "int" or s["goal"] != goal or s.get("untilWon") != race:
             fail("changed victory goal")
         return s
@@ -1506,7 +1899,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         fail("invalid command")
     before_turn = s["turn"]
     tracks_route = (op == "step" or (op == "roll" and progress)) and not s.get("opening",0) and not s.get("discard",0)
-    previous_routes = route_networks(s) if tracks_route else None
+    # A retreat ends with a full count, because the displacement had none.
+    previous_routes = route_networks(s) if tracks_route and not retreat_pending(s) else None
     if rules:
         s["ruleEvents"] = []
     if s.get("progressPhase"):
@@ -1550,6 +1944,8 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         else:
             decide_before(s,arg)
     elif op == "roll" and not s["die"]:
+        if classic(s):
+            s["shortage"] = []
         white = roll(s,arg,city)
         if rules:
             # Ask now. A roll can win the game at once and clear the dice.
@@ -1566,11 +1962,14 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
         m = moves[arg]
         if "development" in s and m[0] in ("development-buy","development-play"):
             development_play(s,m,ask,campaign,extras,previous_routes)
-        elif progress and m[0] == "progress-play":
+        elif progress and m[0] in ("progress-play","progress-barter"):
             progress_step(s,arg,city)
             advance_progress(s,extras,city,goal,previous_routes)
         elif m[0] == "chase":
             chase_robber(s,m,city)
+            advance_progress(s,extras,city,goal,previous_routes)
+        elif m[0] == "displace":
+            displace_knight(s,m,city)
             advance_progress(s,extras,city,goal,previous_routes)
         elif progress and m[0] == "wait":
             s["progressEnd"] = True
@@ -1587,9 +1986,13 @@ def play(s, op, arg, ask, campaign, resolve, extras=[], city=None, rules=[]):
             market["offer"] = None
             if before_turn != s["turn"]:
                 market["used"], market["sent"] = [],0
+                if classic(s):
+                    market["proposed"] = [0]*len(s["score"])
             if rules:
                 market["closed"] = closed_ports(s,rules)
             market["rates"] = port_rates(s,market,city)
+        if classic(s):
+            market["supply"] = bank_shows(s)
         if rules:
             note_rules(s)
     if extras or city != None or "market" in s:

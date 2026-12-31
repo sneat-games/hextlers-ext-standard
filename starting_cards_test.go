@@ -93,7 +93,7 @@ check()
 
 func TestRejectInvalidStartingCards(t *testing.T) {
 	for _, option := range []string{`"second"`, `None`, `True`, `{}`, `{"startingCards":"both"}`, `{"startingCards":"Second"}`, `{"startingCards":True}`,
-		`{"startingCards":None}`, `{"startingCards":["second"]}`, `{"startingCards":"second","x":1}`, `{"cards":"second"}`} {
+		`{"startingCards":None}`, `{"startingCards":["second"]}`, `{"cards":"second"}`} {
 		err := startingCards(t, fmt.Sprintf(`play(None,"start",profile("standard")+[%s],yes,None,None)`, option))
 		if err == nil || !strings.Contains(err.Error(), "bad starting cards") {
 			t.Fatalf("%s: %v", option, err)
@@ -106,13 +106,18 @@ func TestRejectInvalidStartingCards(t *testing.T) {
 
 func startingCards(t *testing.T, script string) error {
 	t.Helper()
+	return runScript(t, startingCardsFixture, script)
+}
+
+func runScript(t *testing.T, source, script string) error {
+	t.Helper()
 	th := &starlark.Thread{Name: "starting-cards"}
 	th.SetMaxExecutionSteps(50000000)
 	rules, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/standard.star", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "fixture.star", startingCardsFixture, rules)
+	fixture, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "fixture.star", source, rules)
 	if err != nil {
 		t.Fatal(err)
 	}
